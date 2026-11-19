@@ -297,6 +297,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        // A fullscreen launch is an in-app surface handoff, not Home. Sending
+        // ACTION_DETACH here would hide the outgoing picture before it is ready.
+        if (com.local.listentomusic.ui.components.VideoSurfaceOwner.fullscreenActivityActive) return
         val playback = viewModel.playback.value
         val settings = viewModel.settings.value
         val mode = settings.floatingWindowMode

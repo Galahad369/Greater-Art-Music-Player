@@ -9,7 +9,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.viewModels
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
@@ -44,7 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** A real Activity is required to rotate video; a system overlay cannot request orientation. */
 class FullscreenVideoActivity : ComponentActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    private lateinit var presentationLease: SharedPlaybackResource.Lease<MainViewModel>
+    private val viewModel: MainViewModel get() = presentationLease.value
     private var returnDestination = "EXPANDED"
     private var returnDispatched = false
     private var handoffCompletionJob: Job? = null
@@ -53,7 +53,7 @@ class FullscreenVideoActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        viewModel.useSessionPresentationOnly()
+        presentationLease = PlayerPresentationModel.acquire(application)
         if (intent.getBooleanExtra(EXTRA_START_PIP, false)) returnDestination = "DETACHED"
         // Fullscreen is a separate Activity; its own window must stay awake.
         // This applies to paused playback and is released when fullscreen closes.
@@ -186,8 +186,8 @@ class FullscreenVideoActivity : ComponentActivity() {
         completeFullscreenHandoff()
         if (intent.getBooleanExtra(EXTRA_START_PIP, false)) {
             intent.removeExtra(EXTRA_START_PIP)
-            // A fresh presentation-only ViewModel connects asynchronously. Entering
-            // from the first onResume can see no media and silently lose the request.
+            // A direct PiP launch can precede connection. Wait for the live session
+            // rather than treating initial empty state as a failed PiP request.
             lifecycleScope.launch {
                 val ready = withTimeoutOrNull(8_000L) {
                     viewModel.playback.first { it.isVideo }
@@ -250,6 +250,7 @@ class FullscreenVideoActivity : ComponentActivity() {
         // recreation is the only case where ownership should intentionally survive.
         if (!isChangingConfigurations) dispatchReturn()
         super.onDestroy()
+        presentationLease.close()
     }
 
     private fun enforceImmersiveSystemBars() {

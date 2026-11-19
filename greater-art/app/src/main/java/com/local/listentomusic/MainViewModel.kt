@@ -151,15 +151,11 @@ data class PlaybackUiState(
     }
 }
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private var presentationOnly = false
-    /** A floating presentation reads the session queue; it must not rescan Download. */
-    fun useSessionPresentationOnly() {
-        presentationOnly = true
-        scanJob?.cancel()
-        waveformWarmupJob?.cancel()
-        waveformAheadJob?.cancel()
-    }
+class MainViewModel internal constructor(
+    application: Application,
+    private val presentationOnly: Boolean,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, presentationOnly = false)
     private val preferences = AppPreferences(application)
     private val thumbnailRepository = com.local.listentomusic.data.MediaCaches.thumbnails(application)
     private val waveformRepository = com.local.listentomusic.data.MediaCaches.waveforms(application)
@@ -308,7 +304,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _controller.value?.let(::publishPlayback)
             }
         }
-        viewModelScope.launch { preferences.playHistory.collect { _playHistory.value = it } }
+        if (!presentationOnly) viewModelScope.launch { preferences.playHistory.collect { _playHistory.value = it } }
         viewModelScope.launch {
             preferences.values.collect {
                 val firstPreferences = !preferencesLoaded
@@ -337,7 +333,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         connectController()
         // Also runs on service reconnection, not only on a new media-item event.
-        waveformWarmupJob = viewModelScope.launch {
+        if (!presentationOnly) waveformWarmupJob = viewModelScope.launch {
             combine(
                 _queue,
                 _library.map { it.files }.distinctUntilChanged(),

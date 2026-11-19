@@ -16,7 +16,11 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.50 (code 371)**
+Current source: **1.22.54 (code 375)**
+Allowed consumed transition: **1.22.50 (code 371) -> 1.22.54 (code 375)**
+
+Draft PR #247 already consumed 1.22.51–1.22.53. This change does not change,
+merge or reuse those CI and component-test commits.
 Allowed consumed transition: **1.22.44 (code 365) -> 1.22.46 (code 367)**
 
 A published draft PR #245 commit a4e2be41 declared1.22.45/code366 in
@@ -539,3 +543,7 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.48 (code 369): avoid ordinary audio/Stack slider regression from review47's fullscreen contrast plate wrapper. A transparent outer track in non-overlay mode preserves exactly one existing34%-alpha inactive track draw; only fullscreen opts into the 12dp backed track. Add an ordinary rendered-slider pixel regression and accept both compositing capture alpha models for supported dark-plate screenshots without accepting transparency. No compositor, source quality, theme selection, buttons, Stack, Nodes, desktop, permissions or signed APK changes. SOURCE_ONLY, exact current CI/device acceptance still pending. See docs/FULLSCREEN_AMBIENT_PARITY_1.22.48.md.
 - 1.22.49 (code 370): fix PR #246's Android instrumentation compilation by importing the Compose touch-injection `click` extension. Keep the coordinates, physical gesture assertion and production behavior unchanged. SOURCE_ONLY; preserve the failed 1.22.48 CI run and require runtime fullscreen/Ambient checks separately.
 - 1.22.50 (code 371): combine PR #246's fullscreen Ambient, protected pull lane and contrast work with the local 1.22.48 icon-only playlist filter and Now Playing fixes. Transfer the reviewed behavior and tests without grafting the conflicting local 1.22.45–48 version history. Keep the old APKs and exact source identities distinct. SOURCE_ONLY; optimized identity and A55 checks do not replace original-public signing.
+- 1.22.51 (code 372): consumed in draft PR #247, commit 1fb1630; hosted emulator component-test workflow.
+- 1.22.52 (code 373): consumed in draft PR #247, commit 5dc6dc9; hosted runner invocation.
+- 1.22.53 (code 374): consumed in draft PR #247, commit 6661e8c; component test fixtures and failure reporting.
+- 1.22.54 (code 375): Expanded and fullscreen share live playback UI state; fullscreen SDR uses an already-known track format and waits for a submitted composited frame before dropping the old picture. Same player, native HDR and Battery Saver paths. SOURCE_ONLY until the optimized APK and exact-device timing checks pass.

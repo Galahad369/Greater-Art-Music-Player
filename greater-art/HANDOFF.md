@@ -8,7 +8,16 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.50/code 371 — PR #246 and Library integration, SOURCE_ONLY:**
+**Current 1.22.54/code 375 — first fullscreen entry, SOURCE_ONLY:**
+Expanded and fullscreen reuse the same live presentation model. The fullscreen
+SDR path starts with the selected track format, keeps the outgoing surface
+connected while the new EGL input starts, and keeps the visible cover until
+the destination decoder frame and first composited draw are ready. Native HDR
+and Battery Saver, resolution, and Fit/Crop are unchanged. No performance win
+is claimed until first and repeat entry are measured on the exact optimized
+APK. See [the first-entry handoff](docs/FULLSCREEN_FIRST_ENTRY_1.22.54.md).
+
+**Previous 1.22.50/code 371 — PR #246 and Library integration, SOURCE_ONLY:**
 Keep the icon-only playlist selector immediately left of the filter: 48dp touch
 target, 4dp gap, remaining row width for search, active-list checkmark inside
 the menu. The expanded player retains the centered DEV badge and its full-size

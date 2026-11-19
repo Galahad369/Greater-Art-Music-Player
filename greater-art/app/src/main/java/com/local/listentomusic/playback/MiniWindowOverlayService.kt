@@ -50,7 +50,6 @@ import androidx.media3.ui.PlayerView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -103,6 +102,7 @@ class MiniWindowOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner,
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
     override val onBackPressedDispatcher = OnBackPressedDispatcher { collapseExpanded() }
     private lateinit var viewModel: MainViewModel
+    private var presentationLease: SharedPlaybackResource.Lease<MainViewModel>? = null
     private var wm: WindowManager? = null
     private var root: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
@@ -449,9 +449,10 @@ class MiniWindowOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner,
             savedStateController.performAttach()
             savedStateController.performRestore(null)
             lifecycleRegistry.currentState = Lifecycle.State.CREATED
-            viewModel = ViewModelProvider(this,
-                ViewModelProvider.AndroidViewModelFactory.getInstance(application))[MainViewModel::class.java]
-            viewModel.useSessionPresentationOnly()
+            viewModel = PlayerPresentationModel.acquire(application).let {
+                presentationLease = it
+                it.value
+            }
             ContextCompat.registerReceiver(this, shareFinished,
                 IntentFilter(ShareProxyActivity.ACTION_FINISHED), ContextCompat.RECEIVER_NOT_EXPORTED)
             shareReceiverRegistered = true
@@ -1180,6 +1181,8 @@ class MiniWindowOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner,
         crossView = null
         crossParams = null
         wm = null
+        presentationLease?.close()
+        presentationLease = null
         viewModelStore.clear()
         super.onDestroy()
     }
