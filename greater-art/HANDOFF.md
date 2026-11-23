@@ -8,7 +8,17 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.54/code 375 — first fullscreen entry, SOURCE_ONLY:**
+**Current 1.22.57/code 378 — Floating Player returns to the Library dock, SOURCE_ONLY:**
+The expanded button used the external floating action even with Library visible,
+which could move Greater Art to the background. When Library is visible, return
+to the existing dock instead. Do not launch another activity, change the saved
+floating mode, or stop playback. Outside Library, use the existing Mini Window,
+native PiP or background-only behavior. The dock still respects normal focus
+and keyboard rules. Check the same playing media in Library before and after
+the tap, then verify the external routes separately. Build and verification
+evidence is local under `App/output/floating-dock-20261124-preflight/`.
+
+**Previous 1.22.54/code 375 — first fullscreen entry, SOURCE_ONLY:**
 Expanded and fullscreen reuse the same live presentation model. The fullscreen
 SDR path starts with the selected track format, keeps the outgoing surface
 connected while the new EGL input starts, and keeps the visible cover until

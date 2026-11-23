@@ -979,8 +979,13 @@ class MiniWindowOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner,
         syncExpandedSystemBars()
     }
 
-    /** Explicit Floating button applies the currently selected policy, never stops audio. */
+    /** Minimize to the dock if Library is underneath, or use the selected external mode. */
     private fun minimizeExpandedForSelectedMode() {
+        if (PlayerWindowVisibility.libraryShowing.value) {
+            detachUntilLibraryHidden = false
+            switchMode(PlayerWindowMode.DOCKED)
+            return
+        }
         if (selectedFloatingMode.usesAndroidPip() && viewModel.playback.value.isVideo) {
             openNativePictureInPicture()
         } else {

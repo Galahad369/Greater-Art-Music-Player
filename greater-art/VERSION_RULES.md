@@ -16,7 +16,13 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.54 (code 375)**
+Current source: **1.22.57 (code 378)**
+Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
+
+Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
+`95a1f696` and `76aa719a`. This focused runtime change does not import
+the draft's independent test or CI changes.
+
 Allowed consumed transition: **1.22.50 (code 371) -> 1.22.54 (code 375)**
 
 Draft PR #247 already consumed 1.22.51–1.22.53. This change does not change,
@@ -547,3 +553,6 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.52 (code 373): consumed in draft PR #247, commit 5dc6dc9; hosted runner invocation.
 - 1.22.53 (code 374): consumed in draft PR #247, commit 6661e8c; component test fixtures and failure reporting.
 - 1.22.54 (code 375): Expanded and fullscreen share live playback UI state; fullscreen SDR uses an already-known track format and waits for a submitted composited frame before dropping the old picture. Same player, native HDR and Battery Saver paths. SOURCE_ONLY until the optimized APK and exact-device timing checks pass.
+- 1.22.55 (code 376): consumed in draft PR #247, commit `95a1f696`; hosted Library dock test setup and compilation repair.
+- 1.22.56 (code 377): consumed in draft PR #247, commit `76aa719a`; Library dock focus and visibility diagnostics.
+- 1.22.57 (code 378): the expanded Floating Player button returns to the existing Library dock when Library is visible. Outside Library, keep the selected floating behavior. No layout, decoder, video quality or permission change. SOURCE_ONLY.
