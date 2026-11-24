@@ -8,7 +8,9 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.58/code 379 — folder access, SOURCE_ONLY:** With no grant, the Library primary action opens Android’s folder picker. Broad access remains declared and is available explicitly under Settings → Folders. This source change alone does not establish scoped-storage feature parity or grant-revocation behavior. No APK or device acceptance is claimed here.
+**Current 1.22.59/code 380 — privacy of developer reports, SOURCE_ONLY:** Copy Bug Report and Copy Element use stable region IDs and geometry, never free-form inspector descriptions. Those descriptions remain visible on the device. Report media kind, waveform status and recognized audio-format identifiers instead of source references, provider errors or arbitrary container text. Recheck the actual clipboard before claiming Android acceptance. Playback and permissions are unchanged.
+
+**Previous 1.22.58/code 379 — folder access, SOURCE_ONLY:** With no grant, the Library primary action opens Android’s folder picker. Broad access remains declared and is available explicitly under Settings → Folders. This source change alone does not establish scoped-storage feature parity or grant-revocation behavior. No APK or device acceptance is claimed here.
 
 **Previous 1.22.57/code 378 — Floating Player returns to the Library dock, SOURCE_ONLY:**
 The expanded button used the external floating action even with Library visible,

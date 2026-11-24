@@ -688,7 +688,7 @@ fun GreaterArtApp(
                         appendLine("screen=${if (screen == Screen.LIBRARY) when (libraryPager.currentPage) { 0 -> "STACK"; 2 -> "NODES"; else -> "LIBRARY" } else screen.name}")
                         appendLine("systemPlayerOverlay=${com.local.listentomusic.ui.components.VideoSurfaceOwner.systemOverlayActive}")
                         appendLine("playerWindowMode=${windowMode ?: "none"} playerWindowService=${windowMode != null} $windowIdentities")
-                        appendLine("media=${playback.currentPath?.let { com.local.listentomusic.model.sourceMediaPath(it).substringAfterLast('.') } ?: "none"} (paths omitted)")
+                        appendLine(com.local.listentomusic.diagnostics.mediaReportFacts(playback, waveformDiagnostics))
                         appendLine("playing=${playback.isPlaying} video=${playback.isVideo}")
                         appendLine("position=${playback.positionMs} duration=${playback.durationMs}")
                         appendLine("playerState=${controller?.playbackState ?: -1} buffered=${controller?.bufferedPosition ?: 0L}")
@@ -705,8 +705,6 @@ fun GreaterArtApp(
                         appendLine("thumbs=memory:${thumbnailStats.memoryHits} disk:${thumbnailStats.diskHits} made:${thumbnailStats.generated} failed:${thumbnailStats.failed} noCoverOrUnsupported:${thumbnailStats.missingArtwork} active:${thumbnailStats.inFlight}")
                         appendLine("thumbQueue=${thumbnailStats.queued} shared=${thumbnailStats.sharedRequests} cancelled=${thumbnailStats.cancelled} rejected=${thumbnailStats.rejected} peak=${thumbnailStats.peakPending} artReuse=${thumbnailStats.artworkReuses}")
                         appendLine("thumbRamKb=${thumbnailStats.memoryKb}/${thumbnailStats.memoryBudgetKb} peak=${thumbnailStats.peakMemoryKb}")
-                        appendLine("waveform=${waveformDiagnostics.status}")
-                        appendLine("waveformError=${waveformDiagnostics.error ?: "none"}")
                         val storageGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
                             Environment.isExternalStorageManager()
                         appendLine("storage=$storageGranted overlay=${Settings.canDrawOverlays(context)}")

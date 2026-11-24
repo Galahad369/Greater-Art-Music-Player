@@ -26,6 +26,7 @@ import androidx.media3.session.MediaLibraryService
 import com.local.listentomusic.data.AppPreferences
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.data.UserPreferences
+import com.local.listentomusic.diagnostics.audioFormatReport
 import com.local.listentomusic.data.mediaReadable
 import com.local.listentomusic.data.scopedMediaKind
 import com.local.listentomusic.model.MediaFile
@@ -503,7 +504,7 @@ class PlaybackService : MediaLibraryService() {
         if (!::player.isInitialized) return
         PlaybackDiagnostics.report.value = buildString {
             val audio = player.audioFormat
-            appendLine("audio mime=${audio?.sampleMimeType ?: "unknown"} codec=${audio?.codecs ?: "unknown"}")
+            appendLine(audioFormatReport(audio?.sampleMimeType, audio?.codecs))
             appendLine("source sampleRate=${audio?.sampleRate ?: -1} channels=${audio?.channelCount ?: -1} pcmEncoding=${audio?.pcmEncoding ?: -1} bitrate=${audio?.bitrate ?: -1}")
             appendLine("audioSession=${player.audioSessionId} speed=${player.playbackParameters.speed} focusHeld=$focusHeld")
             appendLine("voices=${layers.size + StackPlayback.state.value.slots.size.coerceAtLeast(1)} stack=${StackPlayback.state.value.slots.size}/8 extraPlaying=${layers.count { it.player.isPlaying }}")

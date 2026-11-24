@@ -123,10 +123,11 @@ internal class UiInspectorState {
         selected = matchingRegions[selectedMatchIndex]
     }
 
-    fun selectionReport(density: Float): String? = selected?.let { region ->
+    /** Free-form details can contain a song name or a document reference. Only the screen uses them. */
+    fun selectionReport(density: Float, includeLocalDetail: Boolean = false): String? = selected?.let { region ->
         buildString {
             appendLine(region.label)
-            if (region.detail.isNotBlank()) appendLine(region.detail)
+            if (includeLocalDetail && region.detail.isNotBlank()) appendLine(region.detail)
             appendLine("boundsPx=${region.bounds.left.toInt()},${region.bounds.top.toInt()} → ${region.bounds.right.toInt()},${region.bounds.bottom.toInt()}")
             appendLine("sizePx=${region.bounds.width.toInt()}×${region.bounds.height.toInt()}")
             appendLine("touchPx=${lastTouch.x.toInt()},${lastTouch.y.toInt()}")
@@ -134,6 +135,12 @@ internal class UiInspectorState {
             append("sizeDp=${(region.bounds.width / density).toInt()}×${(region.bounds.height / density).toInt()}")
         }
     }
+
+    fun clipboardReport(technicalReport: String, density: Float): String = completeDeveloperReport(
+        technicalReport,
+        regions.values.sortedBy { it.order }.map { "${it.label} · ${it.bounds.width.toInt()}×${it.bounds.height.toInt()}px" },
+        selectionReport(density),
+    )
 }
 
 internal val LocalUiInspector = compositionLocalOf<UiInspectorState?> { null }
@@ -195,7 +202,7 @@ internal fun UiInspectorHost(
                         Offset(state.lastTouch.x, state.lastTouch.y + 10.dp.toPx()), 1.dp.toPx())
                 }
                 val report = remember(region, state.lastTouch, density.density, state.selectedMatchIndex) {
-                    state.selectionReport(density.density).orEmpty()
+                    state.selectionReport(density.density, includeLocalDetail = true).orEmpty()
                 }
                 BoxWithConstraints(Modifier.matchParentSize().zIndex(99f)) {
                 Surface(
@@ -221,8 +228,9 @@ internal fun UiInspectorHost(
                                 }
                             }
                             TextButton(modifier = Modifier.sizeIn(minHeight = GaControl.touchTarget), onClick = {
+                                val copied = state.selectionReport(density.density) ?: return@TextButton
                                 context.getSystemService(ClipboardManager::class.java)
-                                    ?.setPrimaryClip(ClipData.newPlainText("Greater Art element", report))
+                                    ?.setPrimaryClip(ClipData.newPlainText("Greater Art element", copied))
                             }) { Text(text("Copy")) }
                             IconButton(onClick = state::clearSelection, modifier = Modifier.size(GaControl.touchTarget)) {
                                 Icon(Icons.Rounded.Close, text("Close selection"))

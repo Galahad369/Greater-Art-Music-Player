@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.local.listentomusic.data.AppLanguage
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -52,13 +51,14 @@ class InspectorSelectedCardTest {
             inspector.update(Any(), "SELECTED", detail, Rect(0f, 0f, 100f, 100f))
             inspector.pick(Offset(10f, 10f))
         }
+        compose.onNodeWithText("detail_80=80", substring = true).assertExists()
         compose.onNodeWithText("Copier").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
         compose.onNodeWithContentDescription("Fermer la sélection").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         compose.runOnIdle {
-            val expected = inspector.selectionReport(density)
-            assertTrue(expected!!.contains("detail_80=80"))
             val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)
-            assertEquals(expected, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+            val dp = (100 / density).toInt()
+            assertEquals("SELECTED\nboundsPx=0,0 → 100,100\nsizePx=100×100\ntouchPx=10,10\nstack=1/2\nsizeDp=${dp}×${dp}",
+                clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         }
         compose.onNodeWithContentDescription("Fermer la sélection").performClick()
         compose.runOnIdle { assertEquals(null, inspector.selected) }
