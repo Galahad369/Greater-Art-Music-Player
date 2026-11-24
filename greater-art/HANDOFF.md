@@ -8,7 +8,9 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.61/code 382 — grant revocation, SOURCE_ONLY:** Revoke checks Android's read-grant state before forgetting the selected folder. Reset releases only known folder and wallpaper grants with no remaining owner. It keeps failed references for retry and does not reset playback if access cleanup is incomplete. Test the actual provider after restart. Changing the folder or artwork to a replacement is a separate path; do not infer it passed.
+**Current 1.22.62/code 383 — document selection, SOURCE_ONLY:** A cover preview no longer takes a persistent grant or enters the thumbnail cache before Save. Folder, wallpaper and cover changes save their owner before releasing old access. A private journal survives an interrupted Save; startup or Settings → Folders can retry unfinished releases. Preserve URI bytes, sharing between owners, the signing identity and the All Files Access-off device test. Host tests are not proof of real DocumentsUI behavior or Android grant persistence.
+
+**Previous 1.22.61/code 382 — grant revocation, SOURCE_ONLY:** Revoke checks Android's read-grant state before forgetting the selected folder. Reset releases only known folder and wallpaper grants with no remaining owner. It keeps failed references for retry and does not reset playback if access cleanup is incomplete. Test the actual provider after restart. Changing the folder or artwork to a replacement is a separate path; do not infer it passed.
 
 **Previous 1.22.60/code 381 — public guard, SOURCE_ONLY:** The public CI working-file check now covers common workstation account paths on Linux, macOS and Windows, including Unicode filenames. It reports categories rather than filenames or matched content. This does not remove old public content. No Android release or device acceptance is claimed here.
 

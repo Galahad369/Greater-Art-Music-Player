@@ -11,15 +11,19 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.media3.common.Player
 import com.local.listentomusic.model.SortMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore(name = "listen_to_music_preferences")
+private val documentChanges = Mutex()
 
 const val FAVOURITES_PLAYLIST_ID = "__greater_art_favourites__"
 
@@ -68,6 +72,7 @@ data class UserPreferences(
     val favouritePaths: List<String> = emptyList(),
     val excludedFolders: List<String> = emptyList(),
     val scopedMediaTreeUri: String? = null,
+    val hasPendingDocumentRelease: Boolean = false,
     val jokeAdsEnabled: Boolean = false,
 )
 
@@ -151,6 +156,7 @@ class AppPreferences(private val context: Context) {
         val backgroundMode = stringPreferencesKey("background_mode")
         val customBackgroundImageUri = stringPreferencesKey("custom_background_image_uri")
         val customBackgroundVideoUri = stringPreferencesKey("custom_background_video_uri")
+        val pendingReadReleases = stringSetPreferencesKey("pending_document_read_releases")
         val backgroundDim = floatPreferencesKey("background_dim")
         val adaptiveIntensity = floatPreferencesKey("adaptive_ambient_intensity")
         val adaptiveReact = booleanPreferencesKey("adaptive_ambient_react")
@@ -213,6 +219,7 @@ class AppPreferences(private val context: Context) {
             ),
             customBackgroundImageUri = prefs[Keys.customBackgroundImageUri],
             customBackgroundVideoUri = prefs[Keys.customBackgroundVideoUri],
+            hasPendingDocumentRelease = !prefs[Keys.pendingReadReleases].isNullOrEmpty(),
             backgroundDim = (prefs[Keys.backgroundDim] ?: 0.35f).coerceIn(0.25f, 0.85f),
             adaptiveIntensity = ambientIntensityFromStorage(prefs[Keys.adaptiveIntensity]),
             adaptiveReactToVideo = prefs[Keys.adaptiveReact] ?: true,
@@ -365,13 +372,13 @@ class AppPreferences(private val context: Context) {
     }
     suspend fun setAdaptiveReactToVideo(value: Boolean) = edit { it[Keys.adaptiveReact] = value }
     suspend fun setAdaptiveMotion(value: AmbientMotion) = edit { it[Keys.adaptiveMotion] = value.name }
-    suspend fun setCustomBackgroundImageUri(value: String?) = edit { prefs ->
-        if (value == null) prefs.remove(Keys.customBackgroundImageUri)
-        else prefs[Keys.customBackgroundImageUri] = value
-    }
-    suspend fun setCustomBackgroundVideoUri(value: String?) = edit { prefs ->
-        if (value == null) prefs.remove(Keys.customBackgroundVideoUri)
-        else prefs[Keys.customBackgroundVideoUri] = value
+    internal suspend fun selectWallpaper(video: Boolean, value: String?): DocumentChange {
+        val key = if (video) Keys.customBackgroundVideoUri else Keys.customBackgroundImageUri
+        if (value == null) return if (revokeDocumentRole(key)) DocumentChange.SAVED else DocumentChange.NOT_SAVED
+        return selectDocument(value, { it[key] }) { prefs ->
+            prefs[key] = value
+            prefs[Keys.backgroundMode] = (if (video) AppBackgroundMode.CUSTOM_VIDEO else AppBackgroundMode.CUSTOM_IMAGE).name
+        }
     }
     suspend fun setBackgroundDim(value: Float) =
             edit { it[Keys.backgroundDim] = value.coerceIn(0.25f, 0.85f) }
@@ -388,13 +395,14 @@ class AppPreferences(private val context: Context) {
     suspend fun setShowSleepControl(value: Boolean) = edit { it[Keys.showSleepControl] = value }
     suspend fun setShowAbRepeat(value: Boolean) = edit { it[Keys.showAbRepeat] = value }
     suspend fun setExtendedSearch(value: Boolean) = edit { it[Keys.extendedSearch] = value }
-    suspend fun setLocalOverride(path: String, value: com.local.listentomusic.model.LocalOverride?) = edit { prefs ->
-        val entries = decodeOverrides(prefs[Keys.localOverrides].orEmpty()).toMutableMap()
-        if (value == null || (value.title.isBlank() && value.coverUri.isBlank())) entries.remove(path) else entries[path] = value
-        val json = org.json.JSONObject()
-        entries.forEach { (key, item) -> json.put(key, org.json.JSONObject().put("title", item.title).put("cover", item.coverUri)) }
-        prefs[Keys.localOverrides] = json.toString()
-    }
+    internal suspend fun saveLocalOverride(path: String, value: com.local.listentomusic.model.LocalOverride, picked: Boolean): DocumentChange =
+        selectDocument(value.coverUri.takeIf(String::isNotBlank), { overridesForGrants(it)[path]?.coverUri }, keepUnchanged = !picked) { prefs ->
+            val entries = overridesForGrants(prefs).toMutableMap()
+            if (value.title.isBlank() && value.coverUri.isBlank()) entries.remove(path) else entries[path] = value
+            val json = org.json.JSONObject()
+            entries.forEach { (key, item) -> json.put(key, org.json.JSONObject().put("title", item.title).put("cover", item.coverUri)) }
+            prefs[Keys.localOverrides] = json.toString()
+        }
 
     suspend fun createRulePlaylist(name: String, rule: com.local.listentomusic.model.PlaylistRule): String {
         val id = UUID.randomUUID().toString()
@@ -439,6 +447,10 @@ class AppPreferences(private val context: Context) {
         prefs[Keys.excludedFolders] = StoredPathListCodec.encode(value.distinct().sorted())
     }
     // OS tree grants are device-specific and never included in portable settings backups.
+    internal suspend fun selectScopedMediaTree(value: String) =
+        selectDocument(value, { it[Keys.scopedMediaTreeUri] }) { it[Keys.scopedMediaTreeUri] = value }
+
+    // Set preference only, e.g. test an already-revoked selection without taking a real grant.
     suspend fun setScopedMediaTreeUri(value: String?) = edit { prefs ->
         if (value == null) prefs.remove(Keys.scopedMediaTreeUri)
         else {
@@ -536,34 +548,82 @@ class AppPreferences(private val context: Context) {
 
     private val documentRoles = setOf(Keys.scopedMediaTreeUri, Keys.customBackgroundImageUri, Keys.customBackgroundVideoUri)
 
-    private fun clearDocumentRoles(prefs: MutablePreferences, clearing: Set<Preferences.Key<String>>): Boolean {
-        val saved = documentRoles.mapNotNull { key -> prefs[key]?.let { key to it } }.toMap()
-        if (saved.keys.none { it in clearing }) return true
-        // Do not mistake an unreadable override record for proof that no cover uses this grant.
-        val raw = prefs[Keys.localOverrides].orEmpty()
-        val covers = if (raw.isEmpty()) emptySet() else try {
-            readOverrides(raw).values.map { it.coverUri }.toSet()
-        } catch (_: org.json.JSONException) { return false }
-        val resolver = context.contentResolver
-        return clearOwnedDocumentRefs(saved, clearing, covers, { value ->
-            val uri = Uri.parse(value)
-            com.local.listentomusic.ui.releaseDocumentReadGrant(
-                { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) },
-                { resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission } },
-            )
-        }, { prefs.remove(it) })
+    private fun overridesForGrants(prefs: Preferences) = prefs[Keys.localOverrides]?.takeIf(String::isNotEmpty)
+        ?.let(::readOverrides).orEmpty()
+
+    private fun hasRead(value: String) = context.contentResolver.persistedUriPermissions.any {
+        it.uri.toString() == value && it.isReadPermission
     }
 
-    suspend fun revokeScopedMediaTree(): Boolean {
-        var complete = false
-        context.dataStore.edit { complete = clearDocumentRoles(it, setOf(Keys.scopedMediaTreeUri)) }
+    private fun releaseRead(value: String) = com.local.listentomusic.ui.releaseDocumentReadGrant(
+        { context.contentResolver.releasePersistableUriPermission(Uri.parse(value), Intent.FLAG_GRANT_READ_URI_PERMISSION) },
+        { hasRead(value) },
+    )
+
+    private suspend fun selectDocument(value: String?, previous: (Preferences) -> String?, keepUnchanged: Boolean = false,
+                                       save: (MutablePreferences) -> Unit): DocumentChange = documentChanges.withLock {
+        val before = context.dataStore.data.first()
+        val unchanged = keepUnchanged && previous(before) == value
+        if (!unchanged && value != null && !value.startsWith("content://")) return@withLock DocumentChange.NOT_SAVED
+        replaceOwnedDocument(value.takeUnless { unchanged }, ::hasRead, { candidate ->
+            edit { it[Keys.pendingReadReleases] = it[Keys.pendingReadReleases].orEmpty() + candidate }
+        }, { candidate ->
+            com.local.listentomusic.ui.retainDocumentReadGrant(
+                { context.contentResolver.takePersistableUriPermission(Uri.parse(candidate), Intent.FLAG_GRANT_READ_URI_PERMISSION) },
+                { hasRead(candidate) },
+            )
+        }, {
+            edit { prefs ->
+                val old = previous(prefs)
+                save(prefs)
+                if (old != null && old != value && old.startsWith("content://"))
+                    prefs[Keys.pendingReadReleases] = prefs[Keys.pendingReadReleases].orEmpty() + old
+            }
+        }, ::reconcileReadReleases)
+    }
+
+    private suspend fun reconcileReadReleases(): Boolean {
+        var complete = true
+        edit { prefs ->
+            val pending = prefs[Keys.pendingReadReleases].orEmpty()
+            if (pending.isEmpty()) return@edit
+            val covers = try { overridesForGrants(prefs) } catch (_: org.json.JSONException) {
+                complete = false
+                return@edit
+            }
+            val retained = documentRoles.mapNotNull { prefs[it] }.toSet() + covers.values.map { it.coverUri }
+            val failed = remainingReadReleases(pending, retained, ::releaseRead)
+            complete = failed.isEmpty()
+            if (complete) prefs.remove(Keys.pendingReadReleases) else prefs[Keys.pendingReadReleases] = failed
+        }
         return complete
     }
 
-    suspend fun resetAppSettings(): Boolean {
+    internal suspend fun retryDocumentReleases() = documentChanges.withLock { reconcileReadReleases() }
+
+    private fun clearDocumentRoles(prefs: MutablePreferences, clearing: Set<Preferences.Key<String>>): Boolean {
+        val saved = documentRoles.mapNotNull { key -> prefs[key]?.let { Pair(key, it) } }.toMap()
+        if (saved.keys.none { it in clearing }) return true
+        // Do not mistake an unreadable override record for proof that no cover uses this grant.
+        val covers = try {
+            overridesForGrants(prefs).values.map { it.coverUri }.toSet()
+        } catch (_: org.json.JSONException) { return false }
+        return clearOwnedDocumentRefs(saved, clearing, covers, ::releaseRead, { prefs.remove(it) })
+    }
+
+    suspend fun revokeScopedMediaTree() = revokeDocumentRole(Keys.scopedMediaTreeUri)
+
+    private suspend fun revokeDocumentRole(key: Preferences.Key<String>): Boolean = documentChanges.withLock {
+        var complete = false
+        context.dataStore.edit { complete = clearDocumentRoles(it, setOf(key)) }
+        complete
+    }
+
+    suspend fun resetAppSettings(): Boolean = documentChanges.withLock {
+        val pendingCleared = reconcileReadReleases()
         var complete = false
         context.dataStore.edit {
-            complete = clearDocumentRoles(it, documentRoles)
+            complete = clearDocumentRoles(it, documentRoles) && pendingCleared
             if (!complete) return@edit
             it.remove(Keys.graphOptions)
             it.remove(Keys.libraryRowSize)
@@ -602,7 +662,7 @@ class AppPreferences(private val context: Context) {
             it[Keys.speed] = 1f
             it[Keys.repeatMode] = Player.REPEAT_MODE_ONE.toLong()
         }
-        return complete
+        complete
     }
 
     private suspend inline fun edit(crossinline block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

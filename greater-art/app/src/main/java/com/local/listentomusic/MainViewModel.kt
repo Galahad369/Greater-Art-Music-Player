@@ -19,6 +19,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.local.listentomusic.data.AppPreferences
+import com.local.listentomusic.data.DocumentChange
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.data.ScanResult
 import com.local.listentomusic.data.ThumbnailRepository
@@ -309,6 +310,7 @@ class MainViewModel internal constructor(
             preferences.values.collect {
                 val firstPreferences = !preferencesLoaded
                 preferencesLoaded = true
+                if (firstPreferences && !presentationOnly && it.hasPendingDocumentRelease) retryDocumentReleases()
                 val searchChanged = userPreferences.extendedSearch != it.extendedSearch
                 val storageChanged = userPreferences.scopedMediaTreeUri != it.scopedMediaTreeUri
                 val libraryChanged = userPreferences.sortMode != it.sortMode || userPreferences.customOrder != it.customOrder ||
@@ -556,6 +558,8 @@ class MainViewModel internal constructor(
 
     fun peekThumbnail(file: MediaFile): Bitmap? = thumbnailRepository.peekMemory(file)
     suspend fun loadThumbnail(file: MediaFile): Bitmap? = thumbnailRepository.load(file)
+    internal suspend fun loadCoverDialogThumbnail(file: MediaFile): Bitmap? =
+        if (file.coverUri.isBlank()) loadThumbnail(file) else thumbnailRepository.previewArtwork(file.coverUri)
 
     fun thumbnailViewport(holder: String, visible: List<MediaFile>, adjacent: List<MediaFile>, scrolling: Boolean) =
         thumbnailRepository.setViewport(holder, visible, adjacent, scrolling)
@@ -696,13 +700,8 @@ class MainViewModel internal constructor(
         updatePreference { preferences.setAdaptiveMotion(value) }
         fun setBackgroundScaleMode(value: BackgroundScaleMode) =
             updatePreference { preferences.setBackgroundScaleMode(value) }
-        fun setCustomBackgroundImage(uri: String?) = updatePreference {
-        preferences.setCustomBackgroundImageUri(uri)
-        if (uri != null) preferences.setBackgroundMode(AppBackgroundMode.CUSTOM_IMAGE)
-    }
-    fun setCustomBackgroundVideo(uri: String?) = updatePreference {
-        preferences.setCustomBackgroundVideoUri(uri)
-        if (uri != null) preferences.setBackgroundMode(AppBackgroundMode.CUSTOM_VIDEO)
+    fun setWallpaper(video: Boolean, uri: String?) = viewModelScope.launch {
+        documentChange { preferences.selectWallpaper(video, uri) }
     }
     fun setBackgroundDim(value: Float) = updatePreference { preferences.setBackgroundDim(value) }
     fun setSeekOffset(value: Long) = updatePreference { preferences.setSeekOffsetMs(value) }
@@ -713,8 +712,8 @@ class MainViewModel internal constructor(
     fun setShowSleepControl(value: Boolean) = updatePreference { preferences.setShowSleepControl(value) }
     fun setShowAbRepeat(value: Boolean) = updatePreference { preferences.setShowAbRepeat(value) }
     fun setExtendedSearch(value: Boolean) = updatePreference { preferences.setExtendedSearch(value) }
-    fun setLocalOverride(path: String, title: String, cover: String) = updatePreference {
-        preferences.setLocalOverride(path, com.local.listentomusic.model.LocalOverride(title.trim().take(300), cover))
+    internal suspend fun saveLocalOverride(path: String, title: String, cover: String, picked: Boolean) = documentChange {
+        preferences.saveLocalOverride(path, com.local.listentomusic.model.LocalOverride(title.trim().take(300), cover), picked)
     }
     fun createRulePlaylist(name: String, rule: com.local.listentomusic.model.PlaylistRule) = updatePreference {
         if (name.isNotBlank()) preferences.setActivePlaylist(preferences.createRulePlaylist(name.take(60), rule))
@@ -748,21 +747,34 @@ class MainViewModel internal constructor(
     fun toggleFavourite(path: String) = updatePreference { preferences.toggleFavourite(path) }
     fun clearPlayHistory() = updatePreference { preferences.clearPlayHistory() }
     fun setJokeAdsEnabled(value: Boolean) = updatePreference { preferences.setJokeAdsEnabled(value) }
-    fun setScopedMediaTree(uri: String?, onSaved: () -> Unit = {}) = viewModelScope.launch {
-        val sameSelection = uri == userPreferences.scopedMediaTreeUri
-        try {
-            if (uri != null) preferences.setScopedMediaTreeUri(uri)
-            else if (!preferences.revokeScopedMediaTree()) {
-                showActionError("Folder access could not be removed. Retry Revoke.", "無法移除資料夾存取權限。請重試撤銷。")
-                return@launch
-            }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: java.io.IOException) {
-            showActionError("Could not save the folder selection. Try again.", "無法儲存所選資料夾。請重試。")
-            return@launch
+    private suspend fun documentChange(action: suspend () -> DocumentChange): Boolean {
+        val result = try { action() }
+            catch (_: java.io.IOException) { DocumentChange.NOT_SAVED }
+            catch (_: SecurityException) { DocumentChange.NOT_SAVED }
+            catch (_: org.json.JSONException) { DocumentChange.NOT_SAVED }
+        when (result) {
+            DocumentChange.NOT_SAVED -> showActionError("Could not save the document access change. Please retry.",
+                "無法儲存文件存取權限變更。請重試。")
+            DocumentChange.SAVED_WITH_PENDING_RELEASE -> showActionError("Selection saved. Retry the old access removal in Settings → Folders.",
+                "已儲存所選項目。請至設定 → 資料夾重試移除舊權限。")
+            DocumentChange.SAVED -> Unit
         }
-        onSaved()
+        return result != DocumentChange.NOT_SAVED
+    }
+
+    fun retryDocumentReleases() = viewModelScope.launch {
+        val done = try { preferences.retryDocumentReleases() } catch (_: java.io.IOException) { false }
+        if (!done) showActionError("Some document access could not be removed. Retry in Settings → Folders.",
+            "部分文件存取權限無法移除。請至設定 → 資料夾重試。")
+    }
+
+    fun setScopedMediaTree(uri: String?) = viewModelScope.launch {
+        val sameSelection = uri == userPreferences.scopedMediaTreeUri
+        val saved = documentChange {
+            if (uri != null) preferences.selectScopedMediaTree(uri)
+            else if (preferences.revokeScopedMediaTree()) DocumentChange.SAVED else DocumentChange.NOT_SAVED
+        }
+        if (!saved) return@launch
         // A recovered grant can have the exact same URI, so DataStore may not emit.
         if (sameSelection) {
             invalidateScopedPreview(uri)

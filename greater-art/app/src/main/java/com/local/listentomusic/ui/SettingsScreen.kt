@@ -149,6 +149,7 @@ fun SettingsScreen(
     onLegacyStorageAccess: () -> Unit,
     onPreviewScopedFolder: () -> Unit,
     onClearScopedFolder: () -> Unit,
+    onRetryDocumentReleases: () -> Unit,
     onReplayGainEnabled: (Boolean) -> Unit,
     onBluetoothOnlyListening: (Boolean) -> Unit,
     onBlackDiscMode: (Boolean) -> Unit,
@@ -529,6 +530,10 @@ fun SettingsScreen(
                                 Text(uiText(language, "Revoke", "撤銷"))
                             }
                         }
+                    }
+                    if (preferences.hasPendingDocumentRelease) TextButton(onClick = onRetryDocumentReleases) {
+                        Text(scopedText(language, "Retry removing old access", "重試移除舊權限", "古いアクセス権の削除を再試行",
+                            "Alte Zugriffsrechte erneut entfernen", "Réessayer de retirer les anciens accès", "重試移除舊權限"))
                     }
                     Text(scopedPreview, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)

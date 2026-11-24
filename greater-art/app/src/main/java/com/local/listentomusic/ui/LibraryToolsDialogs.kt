@@ -1,6 +1,5 @@
 package com.local.listentomusic.ui
 
-import android.content.Intent
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,34 +9,44 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.model.*
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun DisplayOverrideDialog(file: MediaFile, saved: LocalOverride?, language: AppLanguage,
-    onLoadThumbnail: suspend (MediaFile) -> Bitmap?, onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+    onLoadThumbnail: suspend (MediaFile) -> Bitmap?, onSave: suspend (String, String, Boolean) -> Boolean, onDismiss: () -> Unit) {
     var title by remember(file.path) { mutableStateOf(saved?.title.orEmpty()) }
     var cover by remember(file.path) { mutableStateOf(saved?.coverUri.orEmpty()) }
+    var pickedCover by remember(file.path) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            .onSuccess { cover = uri.toString(); error = null }
-            .onFailure { error = uiText(language, "This image provider cannot keep access. Choose a local image.", "無法保留此圖片的存取權，請選擇本機圖片。") }
+        if (uri != null) { cover = uri.toString(); pickedCover = true; error = null }
     }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(uiText(language, "Local title & cover", "本機標題與封面")) }, text = {
+    AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text(uiText(language, "Local title & cover", "本機標題與封面")) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(uiText(language, "Only changes this app. Your original file stays untouched.", "只更改此應用程式內的顯示，不會修改原始檔案。"))
-            OutlinedTextField(title, { title = it.take(300) }, label = { Text(uiText(language, "Display title (blank = original)", "顯示標題（空白＝原始標題）")) }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(title, { title = it.take(300) }, enabled = !saving, label = { Text(uiText(language, "Display title (blank = original)", "顯示標題（空白＝原始標題）")) }, modifier = Modifier.fillMaxWidth())
             QueueThumbnail(file.copy(coverUri = cover), onLoadThumbnail)
-            TextButton(onClick = { picker.launch(arrayOf("image/*")) }) { Text(uiText(language, "Choose image", "選擇圖片")) }
-            TextButton(onClick = { title = ""; cover = "" }) { Text(uiText(language, "Use original title and artwork", "使用原始標題及封面")) }
+            TextButton(enabled = !saving, onClick = { picker.launch(arrayOf("image/*")) }) { Text(uiText(language, "Choose image", "選擇圖片")) }
+            TextButton(enabled = !saving, onClick = { title = ""; cover = ""; pickedCover = false }) { Text(uiText(language, "Use original title and artwork", "使用原始標題及封面")) }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    }, confirmButton = { TextButton(onClick = { onSave(title, cover); onDismiss() }) { Text(uiText(language, "Save", "儲存")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(uiText(language, "Cancel", "取消")) } })
+    }, confirmButton = { TextButton(enabled = !saving, onClick = {
+        if (!saving) {
+            saving = true
+            scope.launch {
+                try {
+                    if (onSave(title, cover, pickedCover)) onDismiss()
+                    else error = uiText(language, "Not saved. Try again or choose another image.", "尚未儲存。請重試或選擇其他圖片。")
+                } finally { saving = false }
+            }
+        }
+    }) { Text(uiText(language, "Save", "儲存")) } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text(uiText(language, "Cancel", "取消")) } })
 }
 
 @Composable
