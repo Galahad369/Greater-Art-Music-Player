@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - scripts/audit-public-repo.ps1
       - scripts/pr24-path-patterns.py
       - scripts/pr24-rehearse-history.py
       - scripts/audit-historical-workstation-paths.py
@@ -30,7 +31,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test Python bytes/strings and Git ERE without Git mutations
+      - name: Test Python, Git and the public guard using disposable fixtures
         run: python3 scripts/test-pr24-patterns.py
       - name: Test clean and deleted historical paths in an owned temporary repository
         run: python3 scripts/test-historical-workstation-audit.py

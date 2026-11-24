@@ -10,6 +10,33 @@ $gitArgs = @("-c", "safe.directory=$($root.Replace('\', '/'))", "-C", $root)
 $findings = [System.Collections.Generic.List[string]]::new()
 
 function Invoke-Git { param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments) & git @gitArgs @Arguments }
+function Get-WorktreePaths([switch]$TrackedApks) {
+    # Native PowerShell pipelines consume line breaks. Read Git's NUL records
+    # directly so unusual filenames are opened exactly as Git recorded them.
+    $start = [System.Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = "git"
+    $start.WorkingDirectory = $root
+    $start.Arguments = if ($TrackedApks) { 'ls-files -z --cached -- "*.apk"' } else { 'ls-files -z --cached --others --exclude-standard' }
+    $start.UseShellExecute = $false
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false, $true)
+    $i = [int]$env:GIT_CONFIG_COUNT
+    $start.EnvironmentVariables["GIT_CONFIG_KEY_$i"] = "safe.directory"
+    $start.EnvironmentVariables["GIT_CONFIG_VALUE_$i"] = $root.Replace('\', '/')
+    $start.EnvironmentVariables["GIT_CONFIG_COUNT"] = [string]($i + 1)
+    $process = [System.Diagnostics.Process]::Start($start)
+    try {
+        $errors = $process.StandardError.ReadToEndAsync()
+        $records = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        $null = $errors.GetAwaiter().GetResult()
+        if ($process.ExitCode -ne 0 -or ($records.Length -gt 0 -and $records[-1] -ne [char]0)) {
+            throw "Incomplete Git filename inventory."
+        }
+        $records.Split([char]0, [System.StringSplitOptions]::RemoveEmptyEntries)
+    } finally { $process.Dispose() }
+}
 function Add-Finding {
     param([string]$Message)
     $findings.Add($Message)
@@ -37,23 +64,26 @@ $credentialPattern = $credentialPatterns -join "|"
 
 # Keep workstation identities out of public source. Split literals so the
 # scanner does not match its own implementation.
+$accountSegment = '[\p{L}\p{M}\p{Nd}._'' -]+'
 $localPathPatterns = @(
-    ("C:" + "[\\/]+Users[\\/]+[A-Za-z0-9._-]+[\\/]"),
-    ("/Users/" + "[A-Za-z0-9._-]+/")
+    ('[A-Z]:' + '[\\/]+Users[\\/]+' + $accountSegment + '[\\/]'),
+    ('/Users/' + $accountSegment + '/'),
+    ('/' + 'home/' + $accountSegment + '/')
 )
 $localPathPattern = $localPathPatterns -join "|"
 
 Write-Host "Scanning reachable Git history for credentials..."
-$commits = @(Invoke-Git rev-list --all)
+$commits = @(Invoke-Git rev-list --all 2>$null)
+if ($LASTEXITCODE -ne 0) { throw "Incomplete Git commit inventory." }
 foreach ($commit in $commits) {
     $matches = @(& git @gitArgs grep -I -l -E $credentialPattern $commit -- ":!*.apk" 2>$null)
     if ($LASTEXITCODE -eq 0) {
-        foreach ($match in $matches) { Add-Finding "Credential pattern in $match" }
+        foreach ($match in $matches) { Add-Finding "Credential pattern in reachable history at $commit" }
     } elseif ($LASTEXITCODE -gt 1) { throw "git grep failed while scanning $commit" }
 }
 
 Write-Host "Scanning current working files for credentials..."
-$workingFiles = @(Invoke-Git ls-files --cached --others --exclude-standard)
+$workingFiles = @(Get-WorktreePaths)
 foreach ($relativePath in $workingFiles) {
     try {
         $path = Join-Path $root $relativePath
@@ -61,18 +91,20 @@ foreach ($relativePath in $workingFiles) {
         $item = Get-Item -LiteralPath $path
         if ($item.Length -gt 5MB -or $item.Extension -eq ".apk") { continue }
         $content = [System.IO.File]::ReadAllText($path)
-        if ($content -match $credentialPattern) { Add-Finding "Credential pattern in working file: $relativePath" }
-        if ($content -match $localPathPattern) { Add-Finding "Workstation home path in working file: $relativePath" }
-    } catch [System.IO.IOException] { continue } catch [System.UnauthorizedAccessException] { continue }
+        if ($content -match $credentialPattern) { Add-Finding "Credential pattern in working file" }
+        if ($content -match $localPathPattern) { Add-Finding "Workstation home path in working file" }
+    } catch [System.IO.IOException] { Add-Finding "Working file could not be read" } catch [System.UnauthorizedAccessException] { Add-Finding "Working file access denied" }
 }
 
 Write-Host "Scanning history for sensitive filenames..."
 $sensitiveNamePattern = "(^|/)(\.env($|\.)|local\.properties$|google-services\.json$|.*\.(jks|keystore|p12|pfx|pem|key)$|credentials?.*\.json$|secrets?\.(properties|json|ya?ml)$|LINKEDIN_POST\.md$)"
-$objectPaths = @(Invoke-Git rev-list --objects --all | ForEach-Object { $parts = $_ -split " ", 2; if ($parts.Count -eq 2) { $parts[1] } })
-foreach ($path in $objectPaths) { if ($path -and $path -match $sensitiveNamePattern) { Add-Finding "Sensitive filename in reachable history: $path" } }
+$objectPaths = @(Invoke-Git rev-list --objects --all 2>$null | ForEach-Object { $parts = $_ -split " ", 2; if ($parts.Count -eq 2) { $parts[1] } })
+if ($LASTEXITCODE -ne 0) { throw "Incomplete Git object inventory." }
+foreach ($path in $objectPaths) { if ($path -and $path -match $sensitiveNamePattern) { Add-Finding "Sensitive filename in reachable history" } }
 
 Write-Host "Checking public commit identities..."
-$emails = @(Invoke-Git log --all --format=%ae | Sort-Object -Unique)
+$emails = @(Invoke-Git log --all --format=%ae 2>$null | Sort-Object -Unique)
+if ($LASTEXITCODE -ne 0) { throw "Incomplete Git author inventory." }
 foreach ($email in $emails) {
     # v0's shared service identity is not a personal author address; allow only
     # that exact bot identity, not the vendor's entire email domain.
@@ -83,15 +115,16 @@ foreach ($email in $emails) {
 
 Write-Host "Checking APK containers for sensitive entries..."
 if (-not ("System.IO.Compression.ZipFile" -as [type])) { Add-Type -AssemblyName System.IO.Compression.FileSystem }
-$apks = @(Invoke-Git ls-files "*.apk")
+$apks = @(Get-WorktreePaths -TrackedApks)
 foreach ($relativePath in $apks) {
     # A local artifact rename can leave old tracked names pending deletion.
     # Audit the containers that actually exist without altering the user's index.
     if (-not (Test-Path -LiteralPath (Join-Path $root $relativePath) -PathType Leaf)) { continue }
-    $archive = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $root $relativePath))
+    try { $archive = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $root $relativePath)) }
+    catch { Add-Finding "Tracked APK could not be opened"; continue }
     try {
         foreach ($entry in $archive.Entries) {
-            if ($entry.FullName -match $sensitiveNamePattern) { Add-Finding "Sensitive entry inside ${relativePath}: $($entry.FullName)" }
+            if ($entry.FullName -match $sensitiveNamePattern) { Add-Finding "Sensitive entry inside tracked APK" }
         }
     } finally { $archive.Dispose() }
 }
@@ -100,4 +133,4 @@ if ($findings.Count -gt 0) {
     Write-Host "Public repository audit failed with $($findings.Count) finding(s)." -ForegroundColor Red
     exit 1
 }
-Write-Host "[OK] No high-confidence secrets, workstation home paths, sensitive filenames, or public author emails found." -ForegroundColor Green
+Write-Host "[OK] No findings in the checks run. Workstation paths: current working files up to 5 MiB, not historical contents. APKs: tracked entry names only." -ForegroundColor Green

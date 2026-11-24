@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.59 (code 380)**
+Current source: **1.22.60 (code 381)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -558,3 +558,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.57 (code 378): the expanded Floating Player button returns to the existing Library dock when Library is visible. Outside Library, keep the selected floating behavior. No layout, decoder, video quality or permission change. SOURCE_ONLY.
 - 1.22.58 (code 379): the fresh Library opens the Android folder picker instead of requesting broad storage access. Keep optional compatibility access in Settings. No manifest permission cutover or verified release. SOURCE_ONLY.
 - 1.22.59 (code 380): keep names, document references, provider messages and unrecognized container text out of diagnostic Copy actions while retaining local inspector details, element geometry and engineering counters. Does not change playback, codecs used, storage grants or release signing. SOURCE_ONLY.
+- 1.22.60 (code 381): audit common Linux, macOS and Windows home paths in working files, read literal Git filenames, and keep finding filenames and matched text out of public CI messages. Changes repository tooling, not existing Git history, Android permissions or playback. SOURCE_ONLY.

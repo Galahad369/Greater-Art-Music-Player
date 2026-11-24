@@ -8,7 +8,9 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.59/code 380 — privacy of developer reports, SOURCE_ONLY:** Copy Bug Report and Copy Element use stable region IDs and geometry, never free-form inspector descriptions. Those descriptions remain visible on the device. Report media kind, waveform status and recognized audio-format identifiers instead of source references, provider errors or arbitrary container text. Recheck the actual clipboard before claiming Android acceptance. Playback and permissions are unchanged.
+**Current 1.22.60/code 381 — public guard, SOURCE_ONLY:** The public CI working-file check now covers common workstation account paths on Linux, macOS and Windows, including Unicode filenames. It reports categories rather than filenames or matched content. This does not remove old public content. No Android release or device acceptance is claimed here.
+
+**Previous 1.22.59/code 380 — privacy of developer reports, SOURCE_ONLY:** Copy Bug Report and Copy Element use stable region IDs and geometry, never free-form inspector descriptions. Those descriptions remain visible on the device. Report media kind, waveform status and recognized audio-format identifiers instead of source references, provider errors or arbitrary container text. Recheck the actual clipboard before claiming Android acceptance. Playback and permissions are unchanged.
 
 **Previous 1.22.58/code 379 — folder access, SOURCE_ONLY:** With no grant, the Library primary action opens Android’s folder picker. Broad access remains declared and is available explicitly under Settings → Folders. This source change alone does not establish scoped-storage feature parity or grant-revocation behavior. No APK or device acceptance is claimed here.
 
