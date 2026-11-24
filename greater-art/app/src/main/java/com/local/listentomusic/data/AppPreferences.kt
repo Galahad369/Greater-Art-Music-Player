@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Base64
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -532,12 +534,37 @@ class AppPreferences(private val context: Context) {
         }
     }
 
-    suspend fun resetAppSettings() {
-        current().scopedMediaTreeUri?.let { value ->
-            runCatching { context.contentResolver.releasePersistableUriPermission(
-                Uri.parse(value), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-        }
+    private val documentRoles = setOf(Keys.scopedMediaTreeUri, Keys.customBackgroundImageUri, Keys.customBackgroundVideoUri)
+
+    private fun clearDocumentRoles(prefs: MutablePreferences, clearing: Set<Preferences.Key<String>>): Boolean {
+        val saved = documentRoles.mapNotNull { key -> prefs[key]?.let { key to it } }.toMap()
+        if (saved.keys.none { it in clearing }) return true
+        // Do not mistake an unreadable override record for proof that no cover uses this grant.
+        val raw = prefs[Keys.localOverrides].orEmpty()
+        val covers = if (raw.isEmpty()) emptySet() else try {
+            readOverrides(raw).values.map { it.coverUri }.toSet()
+        } catch (_: org.json.JSONException) { return false }
+        val resolver = context.contentResolver
+        return clearOwnedDocumentRefs(saved, clearing, covers, { value ->
+            val uri = Uri.parse(value)
+            com.local.listentomusic.ui.releaseDocumentReadGrant(
+                { resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) },
+                { resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission } },
+            )
+        }, { prefs.remove(it) })
+    }
+
+    suspend fun revokeScopedMediaTree(): Boolean {
+        var complete = false
+        context.dataStore.edit { complete = clearDocumentRoles(it, setOf(Keys.scopedMediaTreeUri)) }
+        return complete
+    }
+
+    suspend fun resetAppSettings(): Boolean {
+        var complete = false
         context.dataStore.edit {
+            complete = clearDocumentRoles(it, documentRoles)
+            if (!complete) return@edit
             it.remove(Keys.graphOptions)
             it.remove(Keys.libraryRowSize)
             it.remove(Keys.miniWindowSize)
@@ -555,8 +582,6 @@ class AppPreferences(private val context: Context) {
             it.remove(Keys.adaptiveIntensity)
             it.remove(Keys.adaptiveReact)
             it.remove(Keys.adaptiveMotion)
-                        it.remove(Keys.customBackgroundImageUri)
-                        it.remove(Keys.customBackgroundVideoUri)
                         it.remove(Keys.backgroundDim)
                         it.remove(Keys.backgroundScaleMode)
                         it.remove(Keys.seekOffsetMs)
@@ -573,11 +598,11 @@ class AppPreferences(private val context: Context) {
             it.remove(Keys.playHistoryEnabled)
             it.remove(Keys.playHistory)
             it.remove(Keys.excludedFolders)
-            it.remove(Keys.scopedMediaTreeUri)
             it.remove(Keys.jokeAdsEnabled)
             it[Keys.speed] = 1f
             it[Keys.repeatMode] = Player.REPEAT_MODE_ONE.toLong()
         }
+        return complete
     }
 
     private suspend inline fun edit(crossinline block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
@@ -649,13 +674,15 @@ class AppPreferences(private val context: Context) {
     private fun encode(value: String): String =
         Base64.encodeToString(value.toByteArray(Charsets.UTF_8), Base64.NO_WRAP or Base64.URL_SAFE)
 
-    private fun decodeOverrides(raw: String): Map<String, com.local.listentomusic.model.LocalOverride> = runCatching {
+    private fun decodeOverrides(raw: String) = runCatching { readOverrides(raw) }.getOrDefault(emptyMap())
+
+    private fun readOverrides(raw: String): Map<String, com.local.listentomusic.model.LocalOverride> {
         val json = org.json.JSONObject(raw)
-        json.keys().asSequence().associateWith { key ->
+        return json.keys().asSequence().associateWith { key ->
             val value = json.getJSONObject(key)
             com.local.listentomusic.model.LocalOverride(value.optString("title"), value.optString("cover"))
         }
-    }.getOrDefault(emptyMap())
+    }
 
     private fun decode(value: String): String? = runCatching {
         Base64.decode(value, Base64.NO_WRAP or Base64.URL_SAFE).toString(Charsets.UTF_8)

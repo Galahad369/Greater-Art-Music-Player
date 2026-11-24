@@ -602,13 +602,7 @@ fun GreaterArtApp(
                     onChooseScopedFolder = { scopedTreePicker.launch(null) },
                     onLegacyStorageAccess = onGrantStorageAccess,
                     onPreviewScopedFolder = { viewModel.previewScopedMediaTree() },
-                    onClearScopedFolder = {
-                        val prior = settings.scopedMediaTreeUri
-                        viewModel.setScopedMediaTree(null) {
-                            if (!releaseReadGrant(prior,
-                                    listOf(settings.customBackgroundImageUri, settings.customBackgroundVideoUri))) grantFailure()
-                        }
-                    },
+                    onClearScopedFolder = { viewModel.setScopedMediaTree(null) },
                     onReplayGainEnabled = viewModel::setReplayGainEnabled,
                     onBluetoothOnlyListening = viewModel::setBluetoothOnlyListening,
                     onBlackDiscMode = viewModel::setBlackDiscMode,

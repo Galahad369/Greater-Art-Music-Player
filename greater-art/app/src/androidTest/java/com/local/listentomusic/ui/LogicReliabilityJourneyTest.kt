@@ -180,6 +180,16 @@ class LogicReliabilityJourneyTest {
                 resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission } &&
                     model.library.value.files.any { it.name == item.name }
             }
+            onMain { model.previewScopedMediaTree() }
+            await("Preview actually showed the synthetic media before revocation") {
+                model.scopedDiscoveredMedia.value.any { it.name == item.name }
+            }
+            // Exercise the same stored-role transition as Reset without resetting other test settings.
+            assertTrue("Could not revoke the owned fixture grant", prefs.revokeScopedMediaTree())
+            await("A folder removed from preferences cannot leave the old Settings preview on screen") {
+                model.settings.value.scopedMediaTreeUri == null && model.scopedDiscoveredMedia.value.isEmpty() &&
+                    resolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }
+            }
         } finally {
             val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == tree && it.isReadPermission }
             if (grant != null) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)

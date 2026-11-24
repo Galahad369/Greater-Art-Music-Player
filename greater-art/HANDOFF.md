@@ -8,7 +8,9 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.60/code 381 — public guard, SOURCE_ONLY:** The public CI working-file check now covers common workstation account paths on Linux, macOS and Windows, including Unicode filenames. It reports categories rather than filenames or matched content. This does not remove old public content. No Android release or device acceptance is claimed here.
+**Current 1.22.61/code 382 — grant revocation, SOURCE_ONLY:** Revoke checks Android's read-grant state before forgetting the selected folder. Reset releases only known folder and wallpaper grants with no remaining owner. It keeps failed references for retry and does not reset playback if access cleanup is incomplete. Test the actual provider after restart. Changing the folder or artwork to a replacement is a separate path; do not infer it passed.
+
+**Previous 1.22.60/code 381 — public guard, SOURCE_ONLY:** The public CI working-file check now covers common workstation account paths on Linux, macOS and Windows, including Unicode filenames. It reports categories rather than filenames or matched content. This does not remove old public content. No Android release or device acceptance is claimed here.
 
 **Previous 1.22.59/code 380 — privacy of developer reports, SOURCE_ONLY:** Copy Bug Report and Copy Element use stable region IDs and geometry, never free-form inspector descriptions. Those descriptions remain visible on the device. Report media kind, waveform status and recognized audio-format identifiers instead of source references, provider errors or arbitrary container text. Recheck the actual clipboard before claiming Android acceptance. Playback and permissions are unchanged.
 

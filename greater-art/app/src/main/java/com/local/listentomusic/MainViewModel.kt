@@ -317,6 +317,7 @@ class MainViewModel internal constructor(
                     userPreferences.favouritePaths != it.favouritePaths || searchChanged
                 userPreferences = it
                 _settings.value = it
+                if (storageChanged) invalidateScopedPreview(it.scopedMediaTreeUri)
                 if (!it.showAbRepeat) com.local.listentomusic.playback.PracticeLoop.clear()
                 _controller.value?.let(::publishPlayback)
                 if (!presentationOnly) {
@@ -394,6 +395,10 @@ class MainViewModel internal constructor(
             val issues = discovered?.issues.orEmpty().map { it.problem }.distinct()
             val unavailable = issues.any { it != com.local.listentomusic.data.DiscoveryProblem.LIMIT_REACHED } &&
                 discovered?.records.isNullOrEmpty()
+            if (unavailable) {
+                scopedPreviewJob?.cancel()
+                scopedDiscoveredMedia.value = emptyList()
+            }
             val scopedIssue = issues.takeIf { it.isNotEmpty() }?.joinToString(" ") {
                 com.local.listentomusic.ui.scopedProblemText(userPreferences.appLanguage, it)
             }
@@ -746,20 +751,29 @@ class MainViewModel internal constructor(
     fun setScopedMediaTree(uri: String?, onSaved: () -> Unit = {}) = viewModelScope.launch {
         val sameSelection = uri == userPreferences.scopedMediaTreeUri
         try {
-            preferences.setScopedMediaTreeUri(uri)
+            if (uri != null) preferences.setScopedMediaTreeUri(uri)
+            else if (!preferences.revokeScopedMediaTree()) {
+                showActionError("Folder access could not be removed. Retry Revoke.", "無法移除資料夾存取權限。請重試撤銷。")
+                return@launch
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: java.io.IOException) {
             showActionError("Could not save the folder selection. Try again.", "無法儲存所選資料夾。請重試。")
             return@launch
         }
+        onSaved()
+        // A recovered grant can have the exact same URI, so DataStore may not emit.
+        if (sameSelection) {
+            invalidateScopedPreview(uri)
+            rescan()
+        }
+    }
+    private fun invalidateScopedPreview(uri: String?) {
         scopedPreviewJob?.cancel()
         scopedDiscoveredMedia.value = emptyList()
         scopedPreviewStatus.value = if (uri == null) "No scoped folder selected." else
             "Folder selected. Preview it to verify the persisted grant."
-        onSaved()
-        // A recovered grant can have the exact same URI, so DataStore may not emit.
-        if (sameSelection) rescan()
     }
     fun previewScopedMediaTree(includeMediaStore: Boolean = false) {
         val value = settings.value.scopedMediaTreeUri
@@ -769,15 +783,16 @@ class MainViewModel internal constructor(
         }
         scopedPreviewJob?.cancel()
         scopedDiscoveredMedia.value = emptyList()
-        scopedPreviewJob = viewModelScope.launch(Dispatchers.IO) {
+        scopedPreviewJob = viewModelScope.launch {
             val language = settings.value.appLanguage
             scopedPreviewStatus.value = com.local.listentomusic.ui.scopedScanningText(language)
             val context = getApplication<Application>()
             scopedPreviewStatus.value = try {
-                val result = com.local.listentomusic.data.ScopedMediaDiscovery(
-                    com.local.listentomusic.data.AndroidScopedDiscoveryAccess(context.contentResolver))
-                    .scan(if (includeMediaStore) emptyList() else listOfNotNull(value), includeMediaStore)
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val result = withContext(Dispatchers.IO) {
+                    com.local.listentomusic.data.ScopedMediaDiscovery(
+                        com.local.listentomusic.data.AndroidScopedDiscoveryAccess(context.contentResolver))
+                        .scan(if (includeMediaStore) emptyList() else listOfNotNull(value), includeMediaStore)
+                }
                 scopedDiscoveredMedia.value = result.records.map { it.media }
                 com.local.listentomusic.ui.scopedResultText(language, result.records.size, result.inspected) +
                     result.issues.map { it.problem }.distinct().joinToString(" ", prefix = if (result.issues.isEmpty()) "" else " ") {
@@ -1036,7 +1051,12 @@ class MainViewModel internal constructor(
 
     fun resetAppSettings() {
         viewModelScope.launch {
-            preferences.resetAppSettings()
+            val complete = try { preferences.resetAppSettings() } catch (_: java.io.IOException) { false }
+            if (!complete) {
+                showActionError("Settings reset is incomplete. Retry Reset to finish removing document access.",
+                    "設定尚未完全重設。請再次重設以完成移除文件存取權限。")
+                return@launch
+            }
             _controller.value?.let {
                 it.playbackParameters = PlaybackParameters(1f)
                 it.repeatMode = Player.REPEAT_MODE_ONE
