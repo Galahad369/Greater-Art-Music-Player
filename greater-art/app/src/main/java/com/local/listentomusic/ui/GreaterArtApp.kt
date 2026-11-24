@@ -453,7 +453,6 @@ fun GreaterArtApp(
                         // Applying it to the whole Library created a permanent dead band.
                         // The list now draws behind the player and keeps only a scroll-end inset.
                         contentPadding = PaddingValues(0.dp),
-                        onGrantStorageAccess = onGrantStorageAccess,
                         onChooseScopedFolder = {
                             val initialDocument = settings.scopedMediaTreeUri?.toUri()?.let { tree ->
                                 // The picker accepts a document or provider root URI, not a bare tree grant.
@@ -601,6 +600,7 @@ fun GreaterArtApp(
                     scopedDiscoveredMedia = scopedDiscoveredMedia,
                     onScanScopedDownloads = { viewModel.previewScopedMediaTree(true) },
                     onChooseScopedFolder = { scopedTreePicker.launch(null) },
+                    onLegacyStorageAccess = onGrantStorageAccess,
                     onPreviewScopedFolder = { viewModel.previewScopedMediaTree() },
                     onClearScopedFolder = {
                         val prior = settings.scopedMediaTreeUri

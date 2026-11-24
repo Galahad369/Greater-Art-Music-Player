@@ -1,6 +1,7 @@
 package com.local.listentomusic.ui
 
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.os.Environment
 import android.os.ParcelFileDescriptor
@@ -100,6 +101,61 @@ class LogicReliabilityJourneyTest {
             compose.onNodeWithText(savedName).performClick()
         } finally {
             prefs.current().savedStacks.filter { it.id == seed.id || it.name == savedName }.forEach { prefs.deleteStack(it.id) }
+        }
+    }
+
+    @Test fun freshLibraryPrimaryActionOpensDocumentTreeWithoutBroadAccess() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("ownedFreshLibrary") == "true")
+        assumeTrue(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+        // Require a separate clean fixture user. Never clear the existing library or revoke its grants.
+        assertTrue("Test user must not have All Files Access", !Environment.isExternalStorageManager())
+        assertTrue("Test user must have no retained documents", context.contentResolver.persistedUriPermissions.isEmpty())
+        val prefs = runBlocking { AppPreferences(context).current() }
+        assertEquals(null, prefs.scopedMediaTreeUri)
+        assertEquals(AppLanguage.ENGLISH, prefs.appLanguage)
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
+            lateinit var model: MainViewModel
+            scenario.onActivity { model = ViewModelProvider(it)[MainViewModel::class.java] }
+            await("Empty Library needs a folder") { model.library.value.status == LibraryStatus.NEEDS_PERMISSION }
+            await("Library is in front after optional first-run prompts") {
+                val root = instrument.uiAutomation.rootInActiveWindow ?: return@await false
+                val owner = root.packageName?.toString()
+                if (owner in setOf("com.android.permissioncontroller", "com.google.android.permissioncontroller")) {
+                    // On a clean API 33+ user MainActivity can ask for notifications; do not grant them.
+                    root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/permission_deny_button")
+                        .firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                    return@await false
+                }
+                if (owner != context.packageName) return@await false
+                val dismiss = compose.onAllNodes(hasText("Not now"))
+                if (dismiss.fetchSemanticsNodes().isNotEmpty()) {
+                    dismiss[0].performClick()
+                    return@await false
+                }
+                true
+            }
+            // On the old screen tap its actual primary button too: the failure must be the wrong OS destination.
+            val treeLaunch = instrument.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT_TREE), null, false)
+            try {
+                compose.onNode(hasText("Choose folder") or hasText("Open settings")).performClick()
+                await("FRESH_LIBRARY: primary action must open DocumentsUI, not all-files settings") {
+                    instrument.uiAutomation.rootInActiveWindow?.packageName?.toString() in
+                        setOf("com.google.android.documentsui", "com.android.documentsui")
+                }
+                assertEquals("Expected exactly one real tree-picker launch, not an individual file picker", 1, treeLaunch.hits)
+            } finally {
+                instrument.removeMonitor(treeLaunch)
+                val foreground = instrument.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                if (foreground in setOf("com.google.android.documentsui", "com.android.documentsui", "com.android.settings")) {
+                    val command = instrument.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK")
+                    ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
+                }
+            }
+            await("Cancel must return to the Library") { scenario.state == Lifecycle.State.RESUMED }
+            assertEquals(LibraryStatus.NEEDS_PERMISSION, model.library.value.status)
+            assertEquals(null, runBlocking { AppPreferences(context).current().scopedMediaTreeUri })
+            assertTrue("Cancel did not grant document access", context.contentResolver.persistedUriPermissions.isEmpty())
+            assertTrue("No broad permission was granted", !Environment.isExternalStorageManager())
         }
     }
 

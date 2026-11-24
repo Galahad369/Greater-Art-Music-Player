@@ -138,7 +138,7 @@ fun LibraryScreen(
     playHistory: List<PlayHistoryEntry>,
     currentPath: String?,
     contentPadding: PaddingValues,
-    onGrantStorageAccess: () -> Unit,
+    onChooseScopedFolder: () -> Unit,
     onRefresh: () -> Unit,
     onPlayHistoryEnabled: (Boolean) -> Unit,
     onClearPlayHistory: () -> Unit,
@@ -169,7 +169,6 @@ fun LibraryScreen(
     isPlaying: Boolean = false,
     onThumbnailViewport: (String, List<MediaFile>, List<MediaFile>, Boolean) -> Unit = { _, _, _, _ -> },
     onPeekThumbnail: (MediaFile) -> Bitmap? = { null },
-    onChooseScopedFolder: () -> Unit = onGrantStorageAccess,
 ) {
     val language = preferences.appLanguage
     val thumbnailBrush = rememberThumbnailBrush()
@@ -372,10 +371,13 @@ fun LibraryScreen(
             }
             when (state.status) {
                 LibraryStatus.NEEDS_PERMISSION -> MessageState(
-                    uiText(language, "Allow local file access", "允許本機檔案存取"),
-                    uiText(language, "Android will open settings. Enable all-files access, then return here.", "Android 將開啟設定。請允許存取所有檔案，然後返回。"),
-                    uiText(language, "Open settings", "開啟設定"),
-                    onGrantStorageAccess,
+                    scopedText(language, "Choose a music folder", "選擇音樂資料夾", "音楽フォルダを選択",
+                        "Musikordner auswählen", "Choisir un dossier de musique", "揀個音樂資料夾"),
+                    scopedText(language, "Give the Library access to the folder you choose.", "授權音樂庫讀取你選擇的資料夾。",
+                        "選択したフォルダの読み取りを許可します。", "Gib der Bibliothek Zugriff auf den gewählten Ordner.",
+                        "Autorisez la bibliothèque à lire le dossier choisi.", "畀歌庫讀取你揀嘅資料夾。"),
+                    scopedChooseFolderLabel(language),
+                    onChooseScopedFolder,
                 )
                 LibraryStatus.SCANNING -> Box(Modifier.fillMaxSize().inspectElement("LIBRARY_LOADING", "Initial local media scan"), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -406,10 +408,10 @@ fun LibraryScreen(
                 )
                 LibraryStatus.CANNOT_READ -> MessageState(
                     uiText(language, "Folder access was lost", "資料夾存取權已失效"),
-                    state.scopedIssue ?: uiText(language, "Grant file access again, then return to the app.", "請重新授予檔案存取權，然後返回應用程式。"),
+                    state.scopedIssue ?: scopedChooseFolderLabel(language),
                     if (scopedFolderSelected) uiText(language, "Choose folder again", "重新選擇資料夾")
-                    else uiText(language, "Open settings", "開啟設定"),
-                    if (scopedFolderSelected) onChooseScopedFolder else onGrantStorageAccess,
+                    else scopedChooseFolderLabel(language),
+                    onChooseScopedFolder,
                 )
                 LibraryStatus.READY -> if (state.files.isEmpty()) {
                     MessageState(

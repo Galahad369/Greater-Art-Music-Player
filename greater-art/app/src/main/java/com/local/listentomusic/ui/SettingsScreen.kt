@@ -146,6 +146,7 @@ fun SettingsScreen(
     scopedDiscoveredMedia: List<com.local.listentomusic.model.MediaFile>,
     onScanScopedDownloads: () -> Unit,
     onChooseScopedFolder: () -> Unit,
+    onLegacyStorageAccess: () -> Unit,
     onPreviewScopedFolder: () -> Unit,
     onClearScopedFolder: () -> Unit,
     onReplayGainEnabled: (Boolean) -> Unit,
@@ -507,7 +508,18 @@ fun SettingsScreen(
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
                         OutlinedButton(onClick = onChooseScopedFolder) {
-                            Text(uiText(language, "Choose folder", "選擇資料夾"))
+                            Text(scopedChooseFolderLabel(language))
+                        }
+                        if (preferences.scopedMediaTreeUri == null) {
+                            TextButton(onClick = onLegacyStorageAccess) {
+                                Text(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+                                    scopedText(language, "All files access (optional)", "所有檔案存取權（選用）",
+                                        "すべてのファイルへのアクセス（任意）", "Zugriff auf alle Dateien (optional)",
+                                        "Accès à tous les fichiers (facultatif)", "存取所有檔案（可選）")
+                                else scopedText(language, "Legacy storage access (optional)", "舊版儲存空間權限（選用）",
+                                    "従来のストレージアクセス（任意）", "Alter Speicherzugriff (optional)",
+                                    "Ancien accès au stockage (facultatif)", "舊式儲存權限（可選）"))
+                            }
                         }
                         if (preferences.scopedMediaTreeUri != null) {
                             TextButton(onClick = onPreviewScopedFolder) {

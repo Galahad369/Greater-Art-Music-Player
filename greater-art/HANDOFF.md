@@ -8,7 +8,9 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.57/code 378 — Floating Player returns to the Library dock, SOURCE_ONLY:**
+**Current 1.22.58/code 379 — folder access, SOURCE_ONLY:** With no grant, the Library primary action opens Android’s folder picker. Broad access remains declared and is available explicitly under Settings → Folders. This source change alone does not establish scoped-storage feature parity or grant-revocation behavior. No APK or device acceptance is claimed here.
+
+**Previous 1.22.57/code 378 — Floating Player returns to the Library dock, SOURCE_ONLY:**
 The expanded button used the external floating action even with Library visible,
 which could move Greater Art to the background. When Library is visible, return
 to the existing dock instead. Do not launch another activity, change the saved

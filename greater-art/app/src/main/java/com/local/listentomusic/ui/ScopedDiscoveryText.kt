@@ -13,6 +13,9 @@ internal fun scopedText(language: AppLanguage, en: String, zh: String, ja: Strin
     AppLanguage.CANTONESE -> yue
 }
 
+internal fun scopedChooseFolderLabel(language: AppLanguage) = scopedText(language,
+    "Choose folder", "選擇資料夾", "フォルダを選択", "Ordner auswählen", "Choisir un dossier", "揀資料夾")
+
 internal fun scopedScanLabel(language: AppLanguage) = scopedText(language,
     "Inspect indexed Downloads", "檢查下載資料夾媒體索引", "ダウンロードの索引を確認",
     "Download-Index prüfen", "Inspecter l’index des téléchargements", "睇吓下載媒體索引")
