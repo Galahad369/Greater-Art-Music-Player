@@ -8,7 +8,9 @@ This file describes the **current repository state only**. Historical session no
 
 ## Current Android builds
 
-**Current 1.22.62/code 383 — document selection, SOURCE_ONLY:** A cover preview no longer takes a persistent grant or enters the thumbnail cache before Save. Folder, wallpaper and cover changes save their owner before releasing old access. A private journal survives an interrupted Save; startup or Settings → Folders can retry unfinished releases. Preserve URI bytes, sharing between owners, the signing identity and the All Files Access-off device test. Host tests are not proof of real DocumentsUI behavior or Android grant persistence.
+**Current 1.22.63/code 384 — media share privacy, SOURCE_ONLY:** Single and multi-file media shares omit the private row title and use exact read-only item URI grants. A scoped video's MIME type no longer depends on its editable name. Test with a separate recipient UID; inspecting a chooser Intent does not establish effective OS permission or access to sibling documents.
+
+**Previous 1.22.62/code 383 — document selection, SOURCE_ONLY:** A cover preview no longer takes a persistent grant or enters the thumbnail cache before Save. Folder, wallpaper and cover changes save their owner before releasing old access. A private journal survives an interrupted Save; startup or Settings → Folders can retry unfinished releases. Preserve URI bytes, sharing between owners, the signing identity and the All Files Access-off device test. Host tests are not proof of real DocumentsUI behavior or Android grant persistence.
 
 **Previous 1.22.61/code 382 — grant revocation, SOURCE_ONLY:** Revoke checks Android's read-grant state before forgetting the selected folder. Reset releases only known folder and wallpaper grants with no remaining owner. It keeps failed references for retry and does not reset playback if access cleanup is incomplete. Test the actual provider after restart. Changing the folder or artwork to a replacement is a separate path; do not infer it passed.
 

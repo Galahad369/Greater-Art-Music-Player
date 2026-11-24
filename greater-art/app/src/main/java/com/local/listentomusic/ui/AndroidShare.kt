@@ -1,11 +1,14 @@
 package com.local.listentomusic.ui
 
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.model.MediaFile
+import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.exportPortableM3u
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -14,38 +17,51 @@ import kotlinx.coroutines.withContext
 internal object AndroidShare {
     private const val LIST_CACHE_MAX_AGE_MS = 24L * 60L * 60L * 1_000L
 
-    private data class ShareFile(val uri: android.net.Uri, val mime: String, val name: String)
+    private data class ShareFile(val uri: android.net.Uri, val mime: String)
+    private suspend fun <T> prepareShare(block: () -> T): Result<T> = withContext(Dispatchers.IO) { runCatching(block) }
+
+    private fun mediaClip(files: List<ShareFile>): ClipData = ClipData(null,
+        (files.map { it.mime }.distinct() + ClipDescription.MIMETYPE_TEXT_URILIST).toTypedArray(), ClipData.Item(files.first().uri)
+    ).also { clip -> files.drop(1).forEach { clip.addItem(ClipData.Item(it.uri)) } }
 
     private fun shareFile(context: Context, media: MediaFile): ShareFile = when (val source = media.reference.source) {
         is com.local.listentomusic.model.MediaSource.LocalFile -> {
             val file = File(source.value).canonicalFile
             require(file.isFile && file.canRead() && MediaScanner.isInsideTarget(file))
-            ShareFile(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file), mimeFor(file), file.name)
+            ShareFile(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file), mimeFor(file))
         }
         is com.local.listentomusic.model.MediaSource.ContentUri -> {
             val uri = android.net.Uri.parse(source.value)
-            ShareFile(uri, mimeFor(File(media.name)), media.name)
+            // A display title is editable and private. Base the recipient type on the source instead.
+            val family = if (media.kind == MediaKind.VIDEO) "video/" else "audio/"
+            val types = MimeTypeMap.getSingleton()
+            val reported = try { context.contentResolver.getType(uri) } catch (_: UnsupportedOperationException) { null }
+            val provider = reported?.substringBefore(';')?.trim()?.lowercase()
+            val mime = provider?.takeIf { it.startsWith(family) && types.hasMimeType(it) }
+                ?: media.relativePath?.let { mimeFor(File(it)) }?.takeIf { it.startsWith(family) }
+                ?: "${family}*"
+            ShareFile(uri, mime)
         }
     }
 
-    fun mediaChooser(context: Context, media: MediaFile, chooserTitle: String): Result<Intent> = runCatching {
+    suspend fun mediaChooser(context: Context, media: MediaFile, chooserTitle: String): Result<Intent> = prepareShare {
         val file = shareFile(context, media)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = file.mime
             putExtra(Intent.EXTRA_STREAM, file.uri)
-            clipData = android.content.ClipData.newRawUri(file.name, file.uri)
+            clipData = mediaClip(listOf(file))
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         Intent.createChooser(intent, chooserTitle)
     }
 
-    fun media(context: Context, media: MediaFile, chooserTitle: String): Result<Unit> =
+    suspend fun media(context: Context, media: MediaFile, chooserTitle: String): Result<Unit> =
         mediaChooser(context, media, chooserTitle).mapCatching { chooser ->
             if (context !is android.app.Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(chooser)
         }
 
-    fun mediaFiles(context: Context, media: List<MediaFile>, chooserTitle: String): Result<Unit> = runCatching {
+    suspend fun mediaFilesChooser(context: Context, media: List<MediaFile>, chooserTitle: String): Result<Intent> = prepareShare {
         require(media.isNotEmpty())
         val sources = media.map { shareFile(context, it) }.distinctBy { it.uri }
         val uris = ArrayList(sources.map { it.uri })
@@ -60,15 +76,17 @@ internal object AndroidShare {
         val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
             type = mime
             putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            clipData = android.content.ClipData.newRawUri(sources.first().name, uris.first()).also { clip ->
-                uris.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it)) }
-            }
+            clipData = mediaClip(sources)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle).apply {
-            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        })
+        Intent.createChooser(intent, chooserTitle)
     }
+
+    suspend fun mediaFiles(context: Context, media: List<MediaFile>, chooserTitle: String): Result<Unit> =
+        mediaFilesChooser(context, media, chooserTitle).mapCatching { chooser ->
+            if (context !is android.app.Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        }
 
     suspend fun listChooser(context: Context, label: String, files: List<MediaFile>, chooserTitle: String): Result<Intent> {
         val exported = withContext(Dispatchers.IO) {

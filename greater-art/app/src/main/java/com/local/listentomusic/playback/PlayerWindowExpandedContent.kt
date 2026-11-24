@@ -185,9 +185,10 @@ internal fun PlayerWindowExpandedContent(
                                         ?: controller?.currentMediaItem?.let(::mediaFileFromSession)
                                     if (media == null) onShareFailure(uiText(settings.appLanguage,
                                         "Media unavailable", "媒體不可用"))
-                                    else AndroidShare.mediaChooser(viewModel.getApplication(), media,
-                                        uiText(settings.appLanguage, "Share media file", "分享媒體檔案"))
-                                        .onSuccess(onShare).onFailure { onShareFailure(it.message.orEmpty()) }
+                                    else scope.launch {
+                                        AndroidShare.mediaChooser(viewModel.getApplication(), media, uiText(settings.appLanguage, "Share media file", "分享媒體檔案"))
+                                            .onSuccess(onShare).onFailure { onShareFailure(uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案")) }
+                                    }
                                 },
                                 onAddQueueItemToList = { addToListFile = it },
                                 onShareQueue = {

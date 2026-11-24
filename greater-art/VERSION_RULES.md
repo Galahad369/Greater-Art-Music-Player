@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.62 (code 383)**
+Current source: **1.22.63 (code 384)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -561,3 +561,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.60 (code 381): audit common Linux, macOS and Windows home paths in working files, read literal Git filenames, and keep finding filenames and matched text out of public CI messages. Changes repository tooling, not existing Git history, Android permissions or playback. SOURCE_ONLY.
 - 1.22.61 (code 382): explicit Library folder revoke and Settings reset verify release of owned Android read grants before forgetting them, retain failed entries for retry, and preserve surviving cover and wallpaper references. No permission cutover or release claim. SOURCE_ONLY.
 - 1.22.62 (code 383): preview a new cover with temporary access only. Save the selected owner before releasing obsolete grants; journal only exact candidate and replaced URIs privately, preserve shared references and retry unfinished releases. Explicitly reselecting a document can recover a lost grant. SOURCE_ONLY.
+- 1.22.63 (code 384): omit private display titles from outgoing media share labels and determine a selected-folder item's content type from its source, not its local nickname. Leave the requested item URIs and read-only flags intact. SOURCE_ONLY.

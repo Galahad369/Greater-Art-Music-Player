@@ -437,8 +437,10 @@ fun GreaterArtApp(
                         onDeletePlaylist = viewModel::deletePlaylist,
                         onDeleteFile = viewModel::deleteMediaFile,
                         onShareMedia = { file ->
-                            AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
-                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案"), android.widget.Toast.LENGTH_LONG).show()
+                            navigationScope.launch {
+                                AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
+                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案"), android.widget.Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                         onShareCurrentList = {
@@ -454,8 +456,10 @@ fun GreaterArtApp(
                             }
                         },
                         onShareSelectedFiles = { files ->
-                            AndroidShare.mediaFiles(context, files, uiText(settings.appLanguage, "Share files", "分享檔案")).onFailure {
-                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share these files", "無法分享這些檔案"), android.widget.Toast.LENGTH_LONG).show()
+                            navigationScope.launch {
+                                AndroidShare.mediaFiles(context, files, uiText(settings.appLanguage, "Share files", "分享檔案")).onFailure {
+                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share these files", "無法分享這些檔案"), android.widget.Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                         onToggleFavourite = viewModel::toggleFavourite,
