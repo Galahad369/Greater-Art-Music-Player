@@ -6,9 +6,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
-import android.net.Uri
-import android.provider.DocumentsContract
-import android.provider.OpenableColumns
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -28,10 +25,8 @@ import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.data.UserPreferences
 import com.local.listentomusic.diagnostics.audioFormatReport
 import com.local.listentomusic.data.mediaReadable
-import com.local.listentomusic.data.scopedMediaKind
-import com.local.listentomusic.model.MediaFile
-import com.local.listentomusic.model.MediaSource
-import com.local.listentomusic.model.sourceMediaPath
+import com.local.listentomusic.data.playbackLibraryScope
+import com.local.listentomusic.data.storageVolumeRoots
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,6 +69,7 @@ class PlaybackService : MediaLibraryService() {
     private val practiceLoopPlaying = MutableStateFlow(false)
     private val saveGeneration = AtomicLong()
     private var destroyed = false
+    private var hadMediaItem = false
     private var saveJob: Job? = null
     private var speedBeforeTemporaryHold: Float? = null
     private var retriedPath: String? = null
@@ -222,8 +218,16 @@ class PlaybackService : MediaLibraryService() {
             val saved = runCatching { preferences.current() }.getOrDefault(UserPreferences())
             // A tap can arrive while DataStore is loading. Never replace that live queue
             // with the previous session, and never touch the player after release.
-            if (shouldRestoreSavedSession(!destroyed && ::mediaSession.isInitialized, player.mediaItemCount))
-                restoreLastSession(saved)
+            if (shouldRestoreSavedSession(!destroyed && ::mediaSession.isInitialized, player.mediaItemCount)) {
+                try {
+                    restoreLastSession(saved)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A disappearing volume or unavailable provider must not crash service startup.
+                    android.util.Log.w("PlaybackService", "Saved playback could not be restored")
+                }
+            }
             if (!destroyed) ScopedDeletePlayback.currentItems = {
                 buildList {
                     player.currentMediaItem?.let { add(it.mediaId) }
@@ -299,6 +303,7 @@ class PlaybackService : MediaLibraryService() {
                 scheduleSave()
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem != null) hadMediaItem = true
                 if (PracticeLoop.state.value.path?.let { it != mediaItem?.mediaId } == true) PracticeLoop.clear()
                 // Sleep timer's end-of-track request must stop both the primary and
                 // companion players, including Repeat One transitions.
@@ -453,30 +458,18 @@ class PlaybackService : MediaLibraryService() {
         player.playbackParameters = androidx.media3.common.PlaybackParameters(saved.playbackSpeed)
         player.repeatMode = saved.repeatMode
         val path = saved.lastPath ?: return
+        val scope = saved.playbackLibraryScope()
         val item = withContext(Dispatchers.IO) {
-            if (MediaSource.parse(path) is MediaSource.ContentUri) {
-                val tree = saved.scopedMediaTreeUri ?: return@withContext null
-                runCatching {
-                    val root = Uri.parse(tree)
-                    val identity = Uri.parse(path)
-                    require(root.authority == identity.authority)
-                    val uri = DocumentsContract.buildDocumentUriUsingTree(root, DocumentsContract.getDocumentId(identity))
-                    val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                        ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
-                    val kind = scopedMediaKind(name, contentResolver.getType(uri)) ?: return@runCatching null
-                    val file = MediaFile(path, name, 0, 0, 0, kind, sourcePath = uri.toString())
-                    file.takeIf { mediaReadable(this@PlaybackService, it) }?.toMediaItem()
-                }.getOrNull()
-            } else {
-                val file = File(sourceMediaPath(path))
-                if (!file.isFile || !file.canRead() || !MediaScanner.isInsideTarget(file)) return@withContext null
-                MediaItem.Builder().setMediaId(path).setUri(Uri.fromFile(file))
-                    .setClippingConfiguration(clipConfiguration(path))
-                    .setMediaMetadata(MediaMetadata.Builder().setTitle(file.name).build())
-                    .build()
-            }
+            val rows = scope.rows(this@PlaybackService) ?: return@withContext null
+            val volumes = if (scope.tree != null && path.startsWith("/")) storageVolumeRoots(this@PlaybackService) else emptyList()
+            val row = scope.savedRow(path, rows, volumes) ?: return@withContext null
+            if (preferences.current().playbackLibraryScope() != scope || !scope.hasAccess(this@PlaybackService))
+                return@withContext null
+            row.takeIf { mediaReadable(this@PlaybackService, it) }?.toMediaItem()
         } ?: return
-        if (!shouldRestoreSavedSession(!destroyed, player.mediaItemCount)) return
+        val latest = preferences.current()
+        if (latest.lastPath != path || latest.playbackLibraryScope() != scope || !scope.hasAccess(this) ||
+            !shouldRestoreSavedSession(!destroyed && !hadMediaItem, player.mediaItemCount)) return
         player.setMediaItem(item, if (saved.resumePlayback) saved.lastPositionMs else 0L)
         player.prepare()
         player.playWhenReady = false
@@ -623,12 +616,14 @@ class PlaybackService : MediaLibraryService() {
 
     private fun persistPlayback(path: String?, position: Long, speed: Float, repeat: Int) {
         val generation = saveGeneration.incrementAndGet()
+        // An empty player at startup can mean lost access, not that the user cleared the queue.
+        val keepResume = path == null && !hadMediaItem
         // DataStore writes may outlive Service teardown. Keep them off the main thread,
         // serialize them, and prevent an older snapshot from overwriting the newest.
         CoroutineScope(Dispatchers.IO).launch {
             saveMutex.withLock {
                 if (generation != saveGeneration.get()) return@withLock
-                runCatching { preferences.savePlayback(path, position, speed, repeat) }
+                runCatching { preferences.savePlayback(path, position, speed, repeat, keepResume) }
                     .onFailure { android.util.Log.w("PlaybackService", "Playback snapshot could not be saved", it) }
             }
         }

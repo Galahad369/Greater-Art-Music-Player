@@ -46,36 +46,26 @@ class LocalLibraryCallback(private val context: Context, private val scope: Coro
         return super.onConnect(session, controller)
     }
     private suspend fun files(): List<MediaFile> {
-        val saved = preferences.current()
-        val excluded = saved.excludedFolders.toSet()
-        val tree = saved.scopedMediaTreeUri
         return scanLock.withLock {
+            val selection = preferences.current().playbackLibraryScope()
+            val tree = selection.tree
+            val excluded = selection.excluded
             val now = SystemClock.elapsedRealtime()
-            val access = AndroidScopedDiscoveryAccess(context.contentResolver)
-            val grantValid = tree == null || withContext(Dispatchers.IO) { access.hasReadGrant(tree) }
-            if (grantValid && cachedTree == tree && shouldReuseLibraryScanCache(cachedExcluded, excluded, cachedAtMs, now)) {
+            if (!selection.hasAccess(context)) {
+                cachedFiles = emptyList()
+                cachedAtMs = 0L
+                return@withLock emptyList()
+            }
+            if (cachedTree == tree && shouldReuseLibraryScanCache(cachedExcluded, excluded, cachedAtMs, now)) {
                 return@withLock cachedFiles
             }
-            val scanned = if (tree == null) MediaScanner.scan(excluded) else {
-                val discovered = ScopedMediaDiscovery(access).scan(listOf(tree), false, excludedFolders = excluded)
-                ScanResult.Success(discovered.records.map { it.media })
-            }
-            when (scanned) {
-                is ScanResult.Success -> {
-                    cachedFiles = scanned.files
-                    cachedExcluded = excluded
-                    cachedAtMs = now
-                    cachedTree = tree
-                    scanned.files
-                }
-                else -> {
-                    cachedFiles = emptyList()
-                    cachedExcluded = null
-                    cachedAtMs = 0L
-                    cachedTree = null
-                    emptyList()
-                }
-            }
+            val rows = selection.rows(context)
+            val valid = rows != null && selection.hasAccess(context) && selection == preferences.current().playbackLibraryScope()
+            cachedFiles = if (valid) rows.orEmpty() else emptyList()
+            cachedExcluded = excluded
+            cachedAtMs = if (valid) now else 0L
+            cachedTree = tree
+            cachedFiles
         }
     }
     private fun <T> future(block: suspend () -> T): ListenableFuture<T> {

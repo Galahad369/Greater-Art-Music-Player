@@ -4,8 +4,6 @@ import android.app.Application
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.os.Build
-import android.os.Environment
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -1466,17 +1464,7 @@ class MainViewModel internal constructor(
         _controller.value?.let(::publishPlayback)
     }
 
-    private fun hasStorageAccess(): Boolean {
-        val context = getApplication<Application>()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.READ_EXTERNAL_STORAGE,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        }
-    }
+    private fun hasStorageAccess(): Boolean = com.local.listentomusic.data.hasLegacyLibraryAccess(getApplication())
 
     private fun updatePreference(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

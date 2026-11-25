@@ -331,10 +331,12 @@ class AppPreferences(private val context: Context) {
         }
     }
 
-    suspend fun savePlayback(path: String?, positionMs: Long, speed: Float, repeatMode: Int) {
+    suspend fun savePlayback(path: String?, positionMs: Long, speed: Float, repeatMode: Int, keepResume: Boolean = false) {
         context.dataStore.edit { prefs ->
-            if (path == null) prefs.remove(Keys.lastPath) else prefs[Keys.lastPath] = path
-            prefs[Keys.lastPosition] = positionMs.coerceAtLeast(0L)
+            if (path != null || !keepResume) {
+                if (path == null) prefs.remove(Keys.lastPath) else prefs[Keys.lastPath] = path
+                prefs[Keys.lastPosition] = positionMs.coerceAtLeast(0L)
+            }
             prefs[Keys.speed] = speed
             prefs[Keys.repeatMode] = repeatMode.toLong()
         }
