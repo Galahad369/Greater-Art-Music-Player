@@ -59,6 +59,12 @@ internal fun shouldPauseForBluetoothOutputLoss(
     bluetoothOnlyListening: Boolean,
 ): Boolean = !anyBluetoothOutputConnected && (removedBluetoothOutput || bluetoothOnlyListening)
 
+/** Main-thread snapshot for destructive Library actions. Null during restore or service teardown. */
+internal object ScopedDeletePlayback {
+    var currentItems: (() -> List<String>)? = null
+    var removeQueueCopies: (((String) -> Boolean) -> Unit)? = null
+}
+
 class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaLibrarySession
@@ -216,8 +222,19 @@ class PlaybackService : MediaLibraryService() {
             val saved = runCatching { preferences.current() }.getOrDefault(UserPreferences())
             // A tap can arrive while DataStore is loading. Never replace that live queue
             // with the previous session, and never touch the player after release.
-            if (!shouldRestoreSavedSession(!destroyed && ::mediaSession.isInitialized, player.mediaItemCount)) return@launch
-            restoreLastSession(saved)
+            if (shouldRestoreSavedSession(!destroyed && ::mediaSession.isInitialized, player.mediaItemCount))
+                restoreLastSession(saved)
+            if (!destroyed) ScopedDeletePlayback.currentItems = {
+                buildList {
+                    player.currentMediaItem?.let { add(it.mediaId) }
+                    StackPlayback.state.value.slots.forEach { add(it.file.path); add(it.file.sourcePath) }
+                    layers.forEach { layer -> add(layer.player.currentMediaItem?.mediaId.orEmpty()) }
+                }
+            }
+            if (!destroyed) ScopedDeletePlayback.removeQueueCopies = { matches ->
+                for (i in player.mediaItemCount - 1 downTo 0)
+                    if (matches(player.getMediaItemAt(i).mediaId)) player.removeMediaItem(i)
+            }
         }
 
         // During a Stack gate the real player is already parked (playWhenReady=false).
@@ -404,6 +421,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        ScopedDeletePlayback.currentItems = null
+        ScopedDeletePlayback.removeQueueCopies = null
         destroyed = true
         PlaybackSleepTimer.cancel()
         TemporaryPlaybackSpeed.end()

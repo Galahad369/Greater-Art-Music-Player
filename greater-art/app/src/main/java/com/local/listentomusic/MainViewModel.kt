@@ -46,6 +46,10 @@ import com.local.listentomusic.playback.playbackRequested
 import com.local.listentomusic.playback.togglePlayback
 import kotlinx.coroutines.Job
 import com.local.listentomusic.data.openMedia
+import com.local.listentomusic.data.deleteDocumentIdentity
+import com.local.listentomusic.data.exactDeleteLeaf
+import com.local.listentomusic.data.migrateLegacyMediaKey
+import com.local.listentomusic.data.storageVolumeRoots
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -1357,6 +1361,47 @@ class MainViewModel internal constructor(
         _queue.value = com.local.listentomusic.model.reconcileSessionQueue(session.map { it.mediaId }, byId) { index ->
             com.local.listentomusic.model.mediaFileFromSession(session[index])
         }
+    }
+
+    /** Authorize from the raw scan, not a playlist alias, recents entry or editable title. Main thread only. */
+    internal fun scopedDeleteCandidate(tree: Uri, id: String, source: String): MediaFile? {
+        if (viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.isActive != true || normalQueueRequest?.isActive == true ||
+            settings.value.scopedMediaTreeUri != tree.toString() || !exactDeleteLeaf(tree, id, source)) return null
+        val file = scannedFiles.firstOrNull { it.path == id && it.sourcePath == source && !it.relativePath.isNullOrBlank() }
+            ?: return null
+        if (_library.value.files.none { it.path == id && it.sourcePath == source }) return null
+        val relative = requireNotNull(file.relativePath).lowercase(Locale.ROOT)
+        if (settings.value.excludedFolders.any { folder ->
+            val excluded = folder.replace('\\', '/').trim('/').lowercase(Locale.ROOT)
+            excluded.isNotBlank() && relative.startsWith("$excluded/")
+        }) return null
+        val target = deleteDocumentIdentity(id) ?: return null
+        val active = com.local.listentomusic.playback.ScopedDeletePlayback.currentItems?.invoke() ?: return null
+        val volumes by lazy { storageVolumeRoots(getApplication<Application>()) }
+        val sources = active + listOfNotNull(pendingPlay?.file?.sourcePath)
+        for (value in sources) {
+            val ref = deleteDocumentIdentity(value) ?: migrateLegacyMediaKey(value, volumes)?.let(::deleteDocumentIdentity)
+            // Two distinct providers can expose the same file. Do not guess that their IDs differ.
+            if (ref == null || ref.authority != target.authority || ref == target) return null
+        }
+        return file
+    }
+
+    internal fun scopedDocumentDeleted(id: String) {
+        val target = deleteDocumentIdentity(id) ?: return
+        val volumes by lazy { storageVolumeRoots(getApplication<Application>()) }
+        fun matches(value: String) = target == (deleteDocumentIdentity(value)
+            ?: migrateLegacyMediaKey(value, volumes)?.let(::deleteDocumentIdentity))
+        com.local.listentomusic.playback.ScopedDeletePlayback.removeQueueCopies?.invoke(::matches)
+        scannedFiles = scannedFiles.filterNot { matches(it.path) }
+        orderedFiles = orderedFiles.filterNot { matches(it.path) }
+        _queue.value = _queue.value.filterNot { matches(it.path) }
+        graph.value = null
+        invalidateScopedPreview(userPreferences.scopedMediaTreeUri)
+        applySortingAndFilter()
+        scanJob?.cancel()
+        scanJob = null
+        rescan()
     }
 
     /** Deletes one physical media file only. The caller owns the explicit confirmation UI. */

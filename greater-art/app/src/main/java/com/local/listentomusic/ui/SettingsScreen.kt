@@ -538,8 +538,8 @@ fun SettingsScreen(
                     Text(scopedPreview, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(uiText(language,
-                        "Selecting a folder now uses it as the Library source. Clear it to return to Download. URI sharing, deletion and sidecar files are not migrated yet.",
-                        "選擇資料夾後，音樂庫會使用該資料夾；清除後返回下載資料夾。URI 分享、刪除及附屬檔案尚未完成遷移。"),
+                        "Library uses the selected folder. Clear it to return to Download. To delete an original, select that file again and confirm. Some providers do not support deletion.",
+                        "音樂庫會使用所選資料夾。清除後返回下載資料夾。刪除原始檔案時，需重新選取該檔案並確認。部分提供者不支援刪除。"),
                         style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = onScanScopedDownloads) {
                         Text(scopedScanLabel(language))

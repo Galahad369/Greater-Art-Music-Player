@@ -169,6 +169,7 @@ fun LibraryScreen(
     isPlaying: Boolean = false,
     onThumbnailViewport: (String, List<MediaFile>, List<MediaFile>, Boolean) -> Unit = { _, _, _, _ -> },
     onPeekThumbnail: (MediaFile) -> Bitmap? = { null },
+    onRequestScopedDelete: ((MediaFile) -> Boolean)? = null,
 ) {
     val language = preferences.appLanguage
     val thumbnailBrush = rememberThumbnailBrush()
@@ -187,6 +188,8 @@ fun LibraryScreen(
     var deleteError by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
+    fun canAskToDelete(file: MediaFile) = file.reference.source is com.local.listentomusic.model.MediaSource.LocalFile ||
+        (onRequestScopedDelete != null && !file.relativePath.isNullOrBlank() && preferences.scopedMediaTreeUri != null)
     // Selection belongs to this result set. A changed filter must not leave a
     // count for hidden files while actions operate only on visible results.
     val selectionResultKey = remember(state.files) { state.files.map { it.path } }
@@ -507,7 +510,7 @@ fun LibraryScreen(
                                     openRowActionsPath = null
                                     songListFile = item
                                 },
-                                onDelete = if (item.reference.source is com.local.listentomusic.model.MediaSource.LocalFile) ({
+                                onDelete = if (canAskToDelete(item)) ({
                                     openRowActionsPath = null
                                     deleteCandidate = item
                                     deleteStep = 1
@@ -621,9 +624,9 @@ fun LibraryScreen(
                         Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null)
                         Text("  ${uiText(language, "Create playlist", "建立播放清單")}")
                     }
-                    if (file.reference.source is com.local.listentomusic.model.MediaSource.LocalFile) TextButton(
+                    if (canAskToDelete(file)) TextButton(
                         onClick = { songListFile = null; deleteCandidate = file; deleteStep = 1 },
-                        modifier = Modifier.inspectElement("DELETE_FILE_ACTION", "Starts three-step deletion confirmation for ${file.name}"),
+                        modifier = Modifier.inspectElement("DELETE_FILE_ACTION", "Starts confirmation for the selected original"),
                     ) {
                         Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error)
                         Text("  ${uiText(language, "Delete original file", "刪除原始檔案")}", color = MaterialTheme.colorScheme.error)
@@ -635,6 +638,20 @@ fun LibraryScreen(
         )
     }
     deleteCandidate?.let { file ->
+        if (file.reference.source is com.local.listentomusic.model.MediaSource.ContentUri) {
+            AlertDialog(onDismissRequest = { deleteCandidate = null },
+                title = { Text(uiText(language, "Choose the original file", "選取原始檔案")) },
+                text = { Text(file.relativePath.orEmpty() + "\n\n" + uiText(language,
+                    "Pick this exact file in Android Files. Greater Art will ask before deleting it.",
+                    "請在 Android 檔案管理員選取此檔案。Greater Art 將在刪除前再次確認。")) },
+                dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text(uiText(language, "Cancel", "取消")) } },
+                confirmButton = { TextButton(onClick = {
+                    deleteCandidate = null
+                    if (onRequestScopedDelete?.invoke(file) != true) deleteError = uiText(language,
+                        "File unavailable or in use. Check playback and the selected folder.", "檔案無法使用或正在使用中。請檢查播放狀態和所選資料夾。")
+                }) { Text(uiText(language, "Choose file", "選取檔案")) } })
+            return@let
+        }
         val title = when (deleteStep) {
             1 -> uiText(language, "Delete this file?", "要刪除此檔案嗎？")
             2 -> uiText(language, "This removes the original", "這會刪除原始檔案")

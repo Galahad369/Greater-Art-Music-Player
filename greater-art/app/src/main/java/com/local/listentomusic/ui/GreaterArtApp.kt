@@ -436,6 +436,7 @@ fun GreaterArtApp(
                         onRemoveFromPlaylist = viewModel::removeFromActivePlaylist,
                         onDeletePlaylist = viewModel::deletePlaylist,
                         onDeleteFile = viewModel::deleteMediaFile,
+                        onRequestScopedDelete = { file -> ScopedDeleteActivity.start(context, viewModel, file) },
                         onShareMedia = { file ->
                             navigationScope.launch {
                                 AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
