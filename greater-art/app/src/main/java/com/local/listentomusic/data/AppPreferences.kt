@@ -446,6 +446,11 @@ class AppPreferences(private val context: Context) {
     suspend fun setExcludedFolders(value: List<String>) = edit { prefs ->
         prefs[Keys.excludedFolders] = StoredPathListCodec.encode(value.distinct().sorted())
     }
+    suspend fun setFolderExcluded(folder: String, excluded: Boolean) = edit { prefs ->
+        val current = decodeOrder(prefs[Keys.excludedFolders].orEmpty()).toMutableSet()
+        if (excluded) current.add(folder) else current.remove(folder)
+        prefs[Keys.excludedFolders] = StoredPathListCodec.encode(current.sorted())
+    }
     // OS tree grants are device-specific and never included in portable settings backups.
     internal suspend fun selectScopedMediaTree(value: String) =
         selectDocument(value, { it[Keys.scopedMediaTreeUri] }) { it[Keys.scopedMediaTreeUri] = value }

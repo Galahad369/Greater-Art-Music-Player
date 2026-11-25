@@ -161,11 +161,17 @@ class LogicReliabilityJourneyTest {
 
     @Test fun expiredFolderGrantRecoveryOpensPickerAndReloadsTheFolder() = journey { root, prefs, open ->
         val item = wave(root, "GA scoped recovery")
+        val nested = File(root, "excluded-" + UUID.randomUUID())
+        val hidden = File(nested, "GA preview canary.wav")
+        val secondExclusion = "excluded-" + UUID.randomUUID()
+        val originalExclusions = prefs.current().excludedFolders
         val tree = DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Download/${root.name}")
         val resolver = context.contentResolver
         assertTrue("Fixture must start without a grant", resolver.persistedUriPermissions.none { it.uri == tree })
         prefs.setScopedMediaTreeUri(tree.toString())
         try {
+            assertTrue(nested.mkdir())
+            assertEquals(hidden, wave(nested, "GA preview canary"))
             val model = open()
             await("Revoked folder recognized") { model.library.value.status == LibraryStatus.CANNOT_READ }
             val recovery = compose.onNode(hasText("Choose folder again") or hasText("Open settings"))
@@ -178,11 +184,31 @@ class LogicReliabilityJourneyTest {
             await("Confirm Android folder grant") { clickNativeText("Allow") }
             await("Granted folder is actually readable and visible") {
                 resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission } &&
-                    model.library.value.files.any { it.name == item.name }
+                    model.library.value.files.any { it.name == item.name } &&
+                    model.library.value.files.any { it.name == hidden.name }
             }
             onMain { model.previewScopedMediaTree() }
             await("Preview actually showed the synthetic media before revocation") {
+                model.scopedDiscoveredMedia.value.any { it.name == item.name } &&
+                    model.scopedDiscoveredMedia.value.any { it.name == hidden.name }
+            }
+            onMain {
+                model.setFolderExcluded(nested.name, true)
+                model.setFolderExcluded(secondExclusion, true)
+            }
+            await("Excluding a subfolder invalidates the populated Settings preview") {
+                model.settings.value.excludedFolders.containsAll(listOf(nested.name, secondExclusion)) &&
+                    model.scopedDiscoveredMedia.value.isEmpty()
+            }
+            onMain { model.previewScopedMediaTree() }
+            await("A fresh preview still shows the included track") {
                 model.scopedDiscoveredMedia.value.any { it.name == item.name }
+            }
+            assertTrue("Excluded filenames must not reappear in the folder preview",
+                model.scopedDiscoveredMedia.value.none { it.name == hidden.name })
+            await("The Library uses the same exclusions") {
+                model.library.value.files.any { it.name == item.name } &&
+                    model.library.value.files.none { it.name == hidden.name }
             }
             // Exercise the same stored-role transition as Reset without resetting other test settings.
             assertTrue("Could not revoke the owned fixture grant", prefs.revokeScopedMediaTree())
@@ -191,13 +217,22 @@ class LogicReliabilityJourneyTest {
                     resolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }
             }
         } finally {
-            val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == tree && it.isReadPermission }
-            if (grant != null) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            // If a baseline assertion failed in the system picker/settings, return to the app.
-            val activePackage = instrument.uiAutomation.rootInActiveWindow?.packageName?.toString().orEmpty()
-            if ("documentsui" in activePackage || activePackage == "com.android.settings") {
-                val command = instrument.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK")
-                ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
+            try {
+                prefs.setExcludedFolders(originalExclusions)
+            } finally {
+                try {
+                    val grant = resolver.persistedUriPermissions.firstOrNull { it.uri == tree && it.isReadPermission }
+                    if (grant != null) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // If a baseline assertion failed in the system picker/settings, return to the app.
+                    val activePackage = instrument.uiAutomation.rootInActiveWindow?.packageName?.toString().orEmpty()
+                    if ("documentsui" in activePackage || activePackage == "com.android.settings") {
+                        val command = instrument.uiAutomation.executeShellCommand("input keyevent KEYCODE_BACK")
+                        ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
+                    }
+                } finally {
+                    assertTrue(!hidden.exists() || hidden.delete())
+                    assertTrue(!nested.exists() || nested.delete())
+                }
             }
         }
     }

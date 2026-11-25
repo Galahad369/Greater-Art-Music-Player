@@ -312,7 +312,8 @@ class MainViewModel internal constructor(
                 preferencesLoaded = true
                 if (firstPreferences && !presentationOnly && it.hasPendingDocumentRelease) retryDocumentReleases()
                 val searchChanged = userPreferences.extendedSearch != it.extendedSearch
-                val storageChanged = userPreferences.scopedMediaTreeUri != it.scopedMediaTreeUri
+                val storageChanged = _settings.value.scopedMediaTreeUri != it.scopedMediaTreeUri ||
+                    _settings.value.excludedFolders != it.excludedFolders
                 val libraryChanged = userPreferences.sortMode != it.sortMode || userPreferences.customOrder != it.customOrder ||
                     userPreferences.playlists != it.playlists || userPreferences.activePlaylistId != it.activePlaylistId ||
                     userPreferences.localOverrides != it.localOverrides ||
@@ -383,10 +384,7 @@ class MainViewModel internal constructor(
             try {
             if (_library.value.files.isEmpty()) _library.value = _library.value.copy(status = LibraryStatus.SCANNING)
             val tree = userPreferences.scopedMediaTreeUri
-            val discovered = if (tree != null) com.local.listentomusic.data.ScopedMediaDiscovery(
-                com.local.listentomusic.data.AndroidScopedDiscoveryAccess(getApplication<Application>().contentResolver))
-                .scan(listOf(tree), includeMediaStore = false,
-                    excludedFolders = userPreferences.excludedFolders.toSet()) else null
+            val discovered = tree?.let { scanSelectedFolder(it, userPreferences.excludedFolders.toSet()) }
             if (discovered != null) {
                 scopedPreviewStatus.value = com.local.listentomusic.ui.scopedResultText(
                     userPreferences.appLanguage, discovered.records.size, discovered.inspected) +
@@ -787,8 +785,15 @@ class MainViewModel internal constructor(
         scopedPreviewStatus.value = if (uri == null) "No scoped folder selected." else
             "Folder selected. Preview it to verify the persisted grant."
     }
+    // Library and Settings must walk the same selected tree and skip the same subdirectories.
+    private suspend fun scanSelectedFolder(tree: String, exclusions: Set<String>) =
+        com.local.listentomusic.data.ScopedMediaDiscovery(
+            com.local.listentomusic.data.AndroidScopedDiscoveryAccess(getApplication<Application>().contentResolver))
+            .scan(listOf(tree), includeMediaStore = false, excludedFolders = exclusions)
+
     fun previewScopedMediaTree(includeMediaStore: Boolean = false) {
         val value = settings.value.scopedMediaTreeUri
+        val exclusions = settings.value.excludedFolders.toSet()
         if (value.isNullOrBlank() && !includeMediaStore) {
             scopedPreviewStatus.value = "Select a folder first."
             return
@@ -801,9 +806,10 @@ class MainViewModel internal constructor(
             val context = getApplication<Application>()
             scopedPreviewStatus.value = try {
                 val result = withContext(Dispatchers.IO) {
-                    com.local.listentomusic.data.ScopedMediaDiscovery(
+                    if (!includeMediaStore) scanSelectedFolder(requireNotNull(value), exclusions)
+                    else com.local.listentomusic.data.ScopedMediaDiscovery(
                         com.local.listentomusic.data.AndroidScopedDiscoveryAccess(context.contentResolver))
-                        .scan(if (includeMediaStore) emptyList() else listOfNotNull(value), includeMediaStore)
+                        .scan(emptyList(), includeMediaStore = true)
                 }
                 scopedDiscoveredMedia.value = result.records.map { it.media }
                 com.local.listentomusic.ui.scopedResultText(language, result.records.size, result.inspected) +
@@ -820,14 +826,7 @@ class MainViewModel internal constructor(
         }
     }
     fun setFolderExcluded(folder: String, excluded: Boolean) = updatePreference {
-        val next = userPreferences.excludedFolders.toMutableSet().apply {
-            if (excluded) add(folder) else remove(folder)
-        }
-        preferences.setExcludedFolders(next.toList())
-        userPreferences = preferences.current()
-        scanJob?.cancel()
-        scanJob = null
-        rescan()
+        preferences.setFolderExcluded(folder, excluded)
     }
     fun setActivePlaylist(id: String?) = updatePreference { preferences.setActivePlaylist(id) }
 
