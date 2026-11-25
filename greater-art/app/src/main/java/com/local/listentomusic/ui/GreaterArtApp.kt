@@ -116,8 +116,8 @@ fun GreaterArtApp(
     ) { uri ->
         uri?.let { viewModel.setWallpaper(video = true, uri = it.toString()) }
     }
-    val scopedTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri?.let { viewModel.setScopedMediaTree(it.toString()) }
+    val scopedTreePicker = rememberLauncherForActivityResult(ScopedFolderPicker) { result ->
+        result?.let { viewModel.onScopedFolderSelected(it.change, it.reselected) }
     }
     val m3uImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importM3u)
@@ -558,7 +558,7 @@ fun GreaterArtApp(
                     onChooseScopedFolder = { scopedTreePicker.launch(null) },
                     onLegacyStorageAccess = onGrantStorageAccess,
                     onPreviewScopedFolder = { viewModel.previewScopedMediaTree() },
-                    onClearScopedFolder = { viewModel.setScopedMediaTree(null) },
+                    onClearScopedFolder = { viewModel.clearScopedMediaTree() },
                     onRetryDocumentReleases = { viewModel.retryDocumentReleases() },
                     onReplayGainEnabled = viewModel::setReplayGainEnabled,
                     onBluetoothOnlyListening = viewModel::setBluetoothOnlyListening,

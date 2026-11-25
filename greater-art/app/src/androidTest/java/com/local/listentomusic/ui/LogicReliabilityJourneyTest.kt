@@ -104,7 +104,16 @@ class LogicReliabilityJourneyTest {
         }
     }
 
-    @Test fun freshLibraryPrimaryActionOpensDocumentTreeWithoutBroadAccess() {
+    @Test fun freshLibraryPrimaryActionOpensDocumentTreeWithoutBroadAccess() = freshFolderJourney(null)
+
+    @Test fun acceptedFolderDropsTemporaryWriteWhileOriginalLibraryIsStillAlive() {
+        val nonce = InstrumentationRegistry.getArguments().getString("privacyTreeNonce")
+        assumeTrue(nonce != null)
+        require(nonce!!.matches(Regex("[0-9a-f]{16}")))
+        freshFolderJourney("GA-Privacy-" + nonce)
+    }
+
+    private fun freshFolderJourney(fixture: String?) {
         assumeTrue(InstrumentationRegistry.getArguments().getString("ownedFreshLibrary") == "true")
         assumeTrue(android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
         // Require a separate clean fixture user. Never clear the existing library or revoke its grants.
@@ -115,7 +124,8 @@ class LogicReliabilityJourneyTest {
         assertEquals(AppLanguage.ENGLISH, prefs.appLanguage)
         ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
             lateinit var model: MainViewModel
-            scenario.onActivity { model = ViewModelProvider(it)[MainViewModel::class.java] }
+            lateinit var original: MainActivity
+            scenario.onActivity { original = it; model = ViewModelProvider(it)[MainViewModel::class.java] }
             await("Empty Library needs a folder") { model.library.value.status == LibraryStatus.NEEDS_PERMISSION }
             await("Library is in front after optional first-run prompts") {
                 val root = instrument.uiAutomation.rootInActiveWindow ?: return@await false
@@ -143,6 +153,52 @@ class LogicReliabilityJourneyTest {
                         setOf("com.google.android.documentsui", "com.android.documentsui")
                 }
                 assertEquals("Expected exactly one real tree-picker launch, not an individual file picker", 1, treeLaunch.hits)
+                if (fixture != null) {
+                    // Host creates both folders and checks their provider contents in the same disposable user.
+                    val base = "primary:Download/" + fixture
+                    val authority = "com.android.externalstorage.documents"
+                    val tree = DocumentsContract.buildTreeDocumentUri(authority, base + "/A")
+                    val sibling = DocumentsContract.buildDocumentUriUsingTree(tree, base + "/A/control.wav")
+                    val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    fun granted(u: Uri, flag: Int) = context.checkUriPermission(u, android.os.Process.myPid(),
+                        android.os.Process.myUid(), flag) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    assertTrue(!granted(sibling, read) && !granted(sibling, write))
+                    fun expectDenied(u: Uri, mode: String) {
+                        try {
+                            context.contentResolver.openFileDescriptor(u, mode)?.use {}
+                            org.junit.Assert.fail("Expected provider permission denial")
+                        } catch (_: SecurityException) { /* Missing files and null results do not pass. */ }
+                    }
+                    try {
+                        await("Owned fixture must be visible in Android Files Downloads") { clickNativeText(fixture) }
+                        await("Enter synthetic folder A") { clickNativeText("A") }
+                        await("Select folder A") { clickNativeText("Use this folder") }
+                        await("Confirm folder A") { clickNativeText("Allow") }
+                        await("The same Library is resumed with positive read access") {
+                            scenario.state == Lifecycle.State.RESUMED && granted(sibling, read) &&
+                                model.library.value.files.any { it.sourcePath == sibling.toString() }
+                        }
+                        scenario.onActivity { org.junit.Assert.assertSame(original, it) }
+                        val held = context.contentResolver.persistedUriPermissions.single { it.uri == tree }
+                        assertTrue(held.isReadPermission && !held.isWritePermission)
+                        requireNotNull(context.contentResolver.openFileDescriptor(sibling, "r")).use { assertTrue(it.statSize > 0) }
+                        await("The folder owner finished; same-tree sibling WRITE must now be denied") { !granted(sibling, write) }
+                        expectDenied(sibling, "rw")
+                        // A provider may reject a tree-qualified outside ID as invalid rather than as denied.
+                        // Use B's own canonical tree URI for the actual descriptor-negative control.
+                        val other = DocumentsContract.buildDocumentUriUsingTree(
+                            DocumentsContract.buildTreeDocumentUri(authority, base + "/B"), base + "/B/tone.wav")
+                        expectDenied(other, "r")
+                        assertTrue(!granted(other, read) && !granted(other, write))
+                        assertTrue("No broad permission was granted", !Environment.isExternalStorageManager())
+                    } finally {
+                        runBlocking {
+                            val saved = AppPreferences(context)
+                            if (saved.current().scopedMediaTreeUri == tree.toString()) check(saved.revokeScopedMediaTree())
+                        }
+                    }
+                }
             } finally {
                 instrument.removeMonitor(treeLaunch)
                 val foreground = instrument.uiAutomation.rootInActiveWindow?.packageName?.toString()
@@ -151,6 +207,7 @@ class LogicReliabilityJourneyTest {
                     ParcelFileDescriptor.AutoCloseInputStream(command).use { it.readBytes() }
                 }
             }
+            if (fixture != null) return@use
             await("Cancel must return to the Library") { scenario.state == Lifecycle.State.RESUMED }
             assertEquals(LibraryStatus.NEEDS_PERMISSION, model.library.value.status)
             assertEquals(null, runBlocking { AppPreferences(context).current().scopedMediaTreeUri })

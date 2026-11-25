@@ -768,16 +768,15 @@ class MainViewModel internal constructor(
             "部分文件存取權限無法移除。請至設定 → 資料夾重試。")
     }
 
-    fun setScopedMediaTree(uri: String?) = viewModelScope.launch {
-        val sameSelection = uri == userPreferences.scopedMediaTreeUri
-        val saved = documentChange {
-            if (uri != null) preferences.selectScopedMediaTree(uri)
-            else if (preferences.revokeScopedMediaTree()) DocumentChange.SAVED else DocumentChange.NOT_SAVED
-        }
-        if (!saved) return@launch
+    fun clearScopedMediaTree() = viewModelScope.launch {
+        documentChange { if (preferences.revokeScopedMediaTree()) DocumentChange.SAVED else DocumentChange.NOT_SAVED }
+    }
+
+    internal fun onScopedFolderSelected(change: DocumentChange, reselected: Boolean) = viewModelScope.launch {
+        if (!documentChange { change }) return@launch
         // A recovered grant can have the exact same URI, so DataStore may not emit.
-        if (sameSelection) {
-            invalidateScopedPreview(uri)
+        if (reselected) {
+            invalidateScopedPreview(userPreferences.scopedMediaTreeUri)
             rescan()
         }
     }

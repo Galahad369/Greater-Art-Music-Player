@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.66 (code 387)**
+Current source: **1.22.67 (code 388)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -565,3 +565,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.64 (code 385): apply selected-folder exclusions in the Settings preview as well as the Library; discard a populated or in-flight preview when exclusions change. SOURCE_ONLY.
 - 1.22.65 (code 386): Library can ask the user to reselect one scoped document and confirm permanent deletion without taking a persistent write grant. SOURCE_ONLY; verify normal picker, provider operation, cancellation and grant expiry on a test device.
 - 1.22.66 (code 387): cold restore and trusted media browsing require current Library access. Do not restore a sibling or excluded file, fall back from a selected tree to Download, or erase a saved position just because access was lost. SOURCE_ONLY.
+- 1.22.67 (code 388): Library and Settings select folders through a short-lived private activity. Save only read access there; do not forward the tree grant to the player. SOURCE_ONLY. Check effective sibling write access after return, not just persisted flags.
