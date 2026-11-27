@@ -387,6 +387,7 @@ fun LibraryScreen(
                         LiquidMetalSurface(
                             modifier = Modifier.size(92.dp),
                             shape = RoundedCornerShape(26.dp),
+                            baseColor = androidx.compose.ui.res.colorResource(com.local.listentomusic.R.color.ga_brand_canvas),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
