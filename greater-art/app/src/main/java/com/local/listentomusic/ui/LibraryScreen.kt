@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -170,8 +171,21 @@ fun LibraryScreen(
     onThumbnailViewport: (String, List<MediaFile>, List<MediaFile>, Boolean) -> Unit = { _, _, _, _ -> },
     onPeekThumbnail: (MediaFile) -> Bitmap? = { null },
     onRequestScopedDelete: ((MediaFile) -> Boolean)? = null,
+    onReadBrowseTags: (Boolean) -> Unit = {},
+    onPlayChoice: (MediaFile, List<MediaFile>?, Long?) -> Unit = { file, _, _ -> onPlay(file) },
 ) {
     val language = preferences.appLanguage
+    var browseOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var resumeChoice by remember(state.query, preferences.activePlaylistId) {
+        mutableStateOf<Triple<MediaFile, List<MediaFile>?, Long>?>(null)
+    }
+    fun chooseTrack(file: MediaFile, group: List<MediaFile>? = null) {
+        if (file.path == currentPath && isPlaying) return
+        val position = if (file.kind == MediaKind.VIDEO && preferences.resumePlayback)
+            preferences.recordingPositions[com.local.listentomusic.model.RecordingResume.key(file.path)] else null
+        if (position != null) resumeChoice = Triple(file, group, position)
+        else if (group != null) onPlayChoice(file, group, null) else onPlay(file)
+    }
     val thumbnailBrush = rememberThumbnailBrush()
     val activePlaylist = preferences.playlists.firstOrNull { it.id == preferences.activePlaylistId }
     val favouritesActive = preferences.activePlaylistId == com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID
@@ -357,6 +371,9 @@ fun LibraryScreen(
                         ),
                     )
                 }
+                GaIconAction(Icons.Rounded.FolderOpen, uiText(language, "Browse by", "瀏覽方式"),
+                    { browseOpen = true }, enabled = state.files.isNotEmpty(),
+                    tint = MaterialTheme.colorScheme.primary)
             }
             if (activePlaylist != null) {
                 Text(
@@ -503,7 +520,7 @@ fun LibraryScreen(
                                 showFileDetails = preferences.showFileDetails,
                                 language = language,
                                 actionsOpen = openRowActionsPath == item.path,
-                                onPlay = { if (selected.isEmpty()) onPlay(item) else selected = if (item.path in selected) selected - item.path else selected + item.path },
+                                onPlay = { if (selected.isEmpty()) chooseTrack(item) else selected = if (item.path in selected) selected - item.path else selected + item.path },
                                 onToggleActions = {
                                     openRowActionsPath = if (openRowActionsPath == item.path) null else item.path
                                 },
@@ -526,6 +543,19 @@ fun LibraryScreen(
         }
     }
 
+    if (browseOpen) LibraryBrowseSheet(state.files, language, onReadBrowseTags,
+        onPlay = { file, group -> browseOpen = false; chooseTrack(file, group) },
+        onDismiss = { browseOpen = false })
+    resumeChoice?.let { (file, group, position) ->
+        AlertDialog(onDismissRequest = { resumeChoice = null },
+            title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            confirmButton = { TextButton(onClick = { resumeChoice = null; onPlayChoice(file, group, position) }) {
+                Text(uiText(language, "Continue at", "接續播放於") + " " + formatPlaybackTime(position))
+            } },
+            dismissButton = { TextButton(onClick = { resumeChoice = null; onPlayChoice(file, group, 0L) }) {
+                Text(uiText(language, "Start over", "從頭播放"))
+            } })
+    }
     deletePlaylistCandidate?.let { playlist ->
         AlertDialog(
             onDismissRequest = { deletePlaylistCandidate = null },

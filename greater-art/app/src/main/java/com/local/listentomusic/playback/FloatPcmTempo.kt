@@ -10,7 +10,7 @@ import java.nio.FloatBuffer
 /** One float/stereo processor after the shared mix, never one independent clock per singer.
  * The caller drains every returned buffer before the next call. Unity playback bypasses this
  * stage entirely; changing parameters creates a fresh run at the audible media position. */
-internal class FloatPcmTempo(rate: Int, speed: Float, pitch: Float) : AutoCloseable {
+internal class FloatPcmTempo(rate: Int, speed: Float, pitch: Float, outputRate: Int = rate) : AutoCloseable {
     private val processor = SonicAudioProcessor()
     val active: Boolean
     val clockSpeed: Double
@@ -21,8 +21,9 @@ internal class FloatPcmTempo(rate: Int, speed: Float, pitch: Float) : AutoClosea
         require(speed.isFinite() && speed > 0 && pitch.isFinite() && pitch > 0)
         processor.setSpeed(speed)
         processor.setPitch(pitch)
+        if (outputRate != rate) processor.setOutputSampleRateHz(outputRate)
         val format = processor.configure(AudioProcessor.AudioFormat(rate, 2, C.ENCODING_PCM_FLOAT))
-        check(format.sampleRate == rate && format.channelCount == 2 && format.encoding == C.ENCODING_PCM_FLOAT)
+        check(format.sampleRate == outputRate && format.channelCount == 2 && format.encoding == C.ENCODING_PCM_FLOAT)
         active = processor.isActive
         clockSpeed = if (active) speed.toDouble() else 1.0
         input = if (active) ByteBuffer.allocateDirect(PCM_BLOCK_FRAMES * 8).order(ByteOrder.nativeOrder())

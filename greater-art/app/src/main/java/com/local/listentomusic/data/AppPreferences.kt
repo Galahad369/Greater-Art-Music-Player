@@ -33,6 +33,7 @@ data class UserPreferences(
     val customOrder: List<String> = emptyList(),
     val lastPath: String? = null,
     val lastPositionMs: Long = 0L,
+    val recordingPositions: Map<String, Long> = emptyMap(),
     val playbackSpeed: Float = 1f,
     val repeatMode: Int = Player.REPEAT_MODE_ONE,
     val libraryRowSize: LibraryRowSize = LibraryRowSize.SMALL,
@@ -138,6 +139,7 @@ class AppPreferences(private val context: Context) {
         val customOrder = stringPreferencesKey("custom_order")
         val lastPath = stringPreferencesKey("last_path")
         val lastPosition = longPreferencesKey("last_position_ms")
+        val recordingPositions = stringPreferencesKey("video_resume_v1")
         val speed = floatPreferencesKey("playback_speed")
         val repeatMode = longPreferencesKey("repeat_mode")
         val libraryRowSize = stringPreferencesKey("library_row_size")
@@ -198,6 +200,7 @@ class AppPreferences(private val context: Context) {
             customOrder = decodeOrder(prefs[Keys.customOrder].orEmpty()),
             lastPath = prefs[Keys.lastPath],
             lastPositionMs = prefs[Keys.lastPosition] ?: 0L,
+            recordingPositions = com.local.listentomusic.model.RecordingResume.read(prefs[Keys.recordingPositions].orEmpty()),
             playbackSpeed = prefs[Keys.speed] ?: 1f,
             repeatMode = (prefs[Keys.repeatMode] ?: Player.REPEAT_MODE_ONE.toLong()).toInt(),
             miniWindowSize = enumValueOrDefault(prefs[Keys.miniWindowSize], LibraryRowSize.SMALL),
@@ -311,6 +314,7 @@ class AppPreferences(private val context: Context) {
                 if (value == null) prefs.remove(key) else prefs[key] = value
             }
             prefs[Keys.speed] = speed.toFloat()
+            if (prefs[Keys.resumePlayback] == false) prefs.remove(Keys.recordingPositions)
             prefs[Keys.repeatMode] = json.optLong(Keys.repeatMode.name, 1).coerceIn(0, 2)
             prefs[Keys.seekOffsetMs] = json.optLong(Keys.seekOffsetMs.name, 5_000).coerceIn(1_000, 60_000)
             prefs[Keys.floatingWindowDefaultV2] = true
@@ -348,7 +352,17 @@ class AppPreferences(private val context: Context) {
     suspend fun setColorTheme(value: ColorTheme) = edit { it[Keys.colorTheme] = value.name }
     suspend fun setShowThumbnails(value: Boolean) = edit { it[Keys.showThumbnails] = value }
     suspend fun setShowFileDetails(value: Boolean) = edit { it[Keys.showFileDetails] = value }
-    suspend fun setResumePlayback(value: Boolean) = edit { it[Keys.resumePlayback] = value }
+    suspend fun setResumePlayback(value: Boolean) = edit {
+        it[Keys.resumePlayback] = value
+        if (!value) it.remove(Keys.recordingPositions)
+    }
+    suspend fun rememberRecordingPosition(path: String, positionMs: Long) = edit { prefs ->
+        if (prefs[Keys.resumePlayback] != false) {
+            val key = com.local.listentomusic.model.RecordingResume.key(path)
+            prefs[Keys.recordingPositions] = com.local.listentomusic.model.RecordingResume.update(
+                prefs[Keys.recordingPositions].orEmpty(), key, positionMs)
+        }
+    }
     suspend fun setAutoPictureInPicture(value: Boolean) = edit { it[Keys.autoPictureInPicture] = value }
     suspend fun setFloatingWindowMode(value: FloatingWindowMode) = edit {
         it[Keys.floatingWindowMode] = value.name
@@ -506,6 +520,18 @@ class AppPreferences(private val context: Context) {
         }
     }
 
+    suspend fun replaceStackFile(id: String, oldPath: String, newPath: String): Boolean {
+        var changed = false
+        edit { prefs ->
+            val stacks = SavedStackCodec.decode(prefs[Keys.savedStacks].orEmpty())
+            val index = stacks.indexOfFirst { it.id == id }
+            val replacement = stacks.getOrNull(index)?.replaceTrackFile(oldPath, newPath) ?: return@edit
+            prefs[Keys.savedStacks] = SavedStackCodec.encode(stacks.toMutableList().apply { set(index, replacement) })
+            changed = true
+        }
+        return changed
+    }
+
     suspend fun deleteStack(id: String) = edit { prefs ->
         prefs[Keys.savedStacks] = SavedStackCodec.encode(
             SavedStackCodec.decode(prefs[Keys.savedStacks].orEmpty()).filterNot { it.id == id })
@@ -641,6 +667,7 @@ class AppPreferences(private val context: Context) {
             it.remove(Keys.showFileDetails)
             it.remove(Keys.preloadThumbnails)
             it.remove(Keys.resumePlayback)
+            it.remove(Keys.recordingPositions)
             it.remove(Keys.autoPictureInPicture)
             it.remove(Keys.floatingWindowMode)
             it.remove(Keys.floatingWindowDefaultV2)

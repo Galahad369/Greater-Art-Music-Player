@@ -425,7 +425,7 @@ fun SettingsScreen(
                         { if (it >= 60_000L) "1m" else "${it / 1000}s" },
                         onSeekOffset,
                     )
-                    SwitchSetting(uiText(language, "Resume last position", "接續上次位置"), uiText(language, "Continue the last file where you stopped.", "從上次停止的位置繼續播放。"), preferences.resumePlayback, onResumePlayback)
+                    SwitchSetting(uiText(language, "Resume last position", "接續上次位置"), uiText(language, "Resume the last file. Videos of 10 minutes or more also remember their own positions.", "接續上一個檔案。每段達 10 分鐘的影片也會記住各自的播放位置。"), preferences.resumePlayback, onResumePlayback)
                     SwitchSetting(uiText(language, "Automatic floating playback", "自動浮動播放"), uiText(language, "Keep playing in the selected floating mode when leaving the app.", "離開應用程式時，以所選浮動模式繼續播放。"), preferences.autoPictureInPicture, onAutoPictureInPicture)
                     ChoiceSetting(
                         uiText(language, "Floating playback mode", "浮動播放模式"),

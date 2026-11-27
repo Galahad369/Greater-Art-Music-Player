@@ -403,6 +403,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleOpenPlayerIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_VIEW) {
+            val uri = intent.data ?: return
+            val type = intent.type
+            intent.setDataAndType(null, null)
+            intent.action = null
+            viewModel.openSharedMedia(uri, type)
+            // Without overlay access the normal in-app dock remains usable; do not
+            // send a person opening a single file to an Android permission screen.
+            if (Settings.canDrawOverlays(this)) openPlayerRequest++
+            return
+        }
         if (intent?.getBooleanExtra(MiniWindowOverlayService.EXTRA_OPEN_PLAYER, false) != true) return
         intent.removeExtra(MiniWindowOverlayService.EXTRA_OPEN_PLAYER)
         returningFromMiniWindow = true

@@ -28,6 +28,7 @@ import com.local.listentomusic.BuildConfig
 import com.local.listentomusic.data.FloatingWindowMode
 import com.local.listentomusic.data.usesAndroidPip
 import com.local.listentomusic.ui.NowPlayingScreen
+import com.local.listentomusic.ui.FullscreenTrackHost
 import com.local.listentomusic.ui.DeveloperDiagnostics
 import com.local.listentomusic.ui.DeveloperSummary
 import com.local.listentomusic.ui.UiInspectorHost
@@ -50,6 +51,7 @@ class FullscreenVideoActivity : ComponentActivity() {
     private var handoffCompletionJob: Job? = null
     private var pipVisible by mutableStateOf(false)
     private var pipTransitionRequested = false
+    private var captionPickerVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +80,8 @@ class FullscreenVideoActivity : ComponentActivity() {
             val developerVisible = settings.developerMode && !pipVisible
             MediaAdaptiveTheme(settings, playback.currentPath, artwork) {
                 UiInspectorHost(enabled = developerVisible, state = inspector, language = settings.appLanguage) {
+                FullscreenTrackHost(controller, playback.currentPath, settings.appLanguage,
+                    onPicking = { captionPickerVisible = it }) {
                 NowPlayingScreen(
                     floatingWindowMode = settings.floatingWindowMode,
                     onFloatingWindowModeChange = { viewModel.cycleFloatingWindowMode() },
@@ -133,6 +137,7 @@ class FullscreenVideoActivity : ComponentActivity() {
                     onFullscreenChanged = { if (!it) finishTo("EXPANDED") },
                     onToolbarBoundsChanged = { toolbarBottom = it.bottom },
                 )
+                }
                 if (developerVisible) {
                     val engine by PlaybackDiagnostics.report.collectAsState()
                     val failure by com.local.listentomusic.diagnostics.CrashReports.latest.collectAsState()
@@ -234,7 +239,7 @@ class FullscreenVideoActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipTransitionRequested || isInPictureInPictureMode) return
+        if (captionPickerVisible || pipTransitionRequested || isInPictureInPictureMode) return
         val settings = viewModel.settings.value
         if (settings.autoPictureInPicture && settings.floatingWindowMode.usesAndroidPip() &&
             viewModel.playback.value.isVideo && viewModel.playback.value.isPlaying) {

@@ -15,6 +15,14 @@ data class SavedStack(
     val keyword: String = "",
 )
 
+/** Replace one identity, not its mixer channel. Never collapse two distinct slots. */
+internal fun SavedStack.replaceTrackFile(oldPath: String, newPath: String): SavedStack? {
+    if (newPath.isBlank() || tracks.none { it.path == oldPath } ||
+        (oldPath != newPath && tracks.any { it.path == newPath })) return null
+    return copy(tracks = tracks.map { if (it.path == oldPath) it.copy(path = newPath) else it },
+        primaryPath = if (primaryPath == oldPath) newPath else primaryPath)
+}
+
 internal object SavedStackCodec {
     private fun encode(value: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(value.toByteArray(Charsets.UTF_8))
     private fun decodeText(value: String) = String(Base64.getUrlDecoder().decode(value), Charsets.UTF_8)

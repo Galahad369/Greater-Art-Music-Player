@@ -77,6 +77,7 @@ fun StackScreen(
     savedStacks: List<SavedStack>,
     onSaveStack: (String, String, List<StackSlot>, String?, Boolean) -> Unit,
     onDeleteStack: (String) -> Unit,
+    onLocateStackFile: suspend (String, String, android.net.Uri) -> Boolean,
     onOpenPlayer: () -> Unit,
 ) {
     val session by StackPlayback.state.collectAsStateWithLifecycle()
@@ -100,13 +101,18 @@ fun StackScreen(
         }
     }
     var stagedPaths by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    val staged = remember(files, stagedPaths) {
-        stagedPaths.mapNotNull { path -> files.firstOrNull { it.path == path } }
+    val stagedExtra by produceState(emptyList<MediaFile>(), stagedPaths, files) {
+        value = resolveSavedStackRows(context, stagedPaths.filter { path -> files.none { it.path == path } }, emptyList())
+    }
+    val staged = remember(files, stagedExtra, stagedPaths) {
+        stagedPaths.mapNotNull { path -> files.firstOrNull { it.path == path } ?: stagedExtra.firstOrNull { it.path == path } }
     }
     var pickerOpen by remember { mutableStateOf(false) }
     var recommendationsOpen by remember { mutableStateOf(false) }
     var saveOpen by remember { mutableStateOf(false) }
-    var savedOpen by remember { mutableStateOf(false) }
+    var exportMix by remember { mutableStateOf<StackExportSelection?>(null) }
+    var savedOpen by rememberSaveable { mutableStateOf(false) }
+    var inspectSavedId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteSaved by remember { mutableStateOf<SavedStack?>(null) }
     var stagedPresetRaw by rememberSaveable { mutableStateOf("") }
     val stagedPreset = remember(stagedPresetRaw) { com.local.listentomusic.data.SavedStackCodec.decode(stagedPresetRaw).firstOrNull() }
@@ -358,6 +364,15 @@ fun StackScreen(
                 )
             }
 
+            if (displayed.size >= 2 && currentPrimary != null) {
+                item(key = "stack-export-wav") {
+                    TextButton(
+                        onClick = { exportMix = StackExportSelection(displayed.toList(), currentPrimary) },
+                        modifier = Modifier.padding(horizontal = GaSpacing.md)
+                            .inspectElement("STACK_EXPORT_MIX", "Export one pass of the mix to a new WAV file"),
+                    ) { Text(uiText(language, "Export mix as WAV", "匯出混音 WAV")) }
+                }
+            }
             if (displayed.size < 2) {
                 item {
                     repeat(2 - displayed.size) {
@@ -616,15 +631,7 @@ fun StackScreen(
                                 Icon(Icons.Rounded.Delete, uiText(language, "Delete Stack", "刪除疊播"), tint = MaterialTheme.colorScheme.error)
                             } },
                             modifier = Modifier.clickable {
-                                val available = saved.tracks.mapNotNull { track -> files.firstOrNull { it.path == track.path } }
-                                if (available.isEmpty()) {
-                                    error = uiText(language, "Saved files are missing. Restore the files or delete this saved Stack.", "儲存的檔案已遺失，請還原檔案或刪除此疊播。")
-                                } else {
-                                    if (session.active) StackPlayback.stop()
-                                    stagedPaths = available.map { it.path }
-                                    stagedPresetRaw = com.local.listentomusic.data.SavedStackCodec.encode(listOf(saved))
-                                    error = if (available.size < saved.tracks.size) uiText(language, "Some saved files are missing", "部分已儲存檔案已遺失") else null
-                                }
+                                inspectSavedId = saved.id
                                 savedOpen = false
                             }.inspectElement("STACK_SAVED_ROW", saved.name),
                         )
@@ -633,6 +640,17 @@ fun StackScreen(
             },
             confirmButton = { TextButton(onClick = { savedOpen = false }) { Text(uiText(language, "Close", "關閉")) } },
         )
+    }
+    savedStacks.firstOrNull { it.id == inspectSavedId }?.let { saved ->
+        SavedStackFilesDialog(saved, files, language, onLocateStackFile,
+            onDismiss = { inspectSavedId = null; savedOpen = true },
+            onLoad = { available ->
+                if (session.active) StackPlayback.stop()
+                stagedPaths = available.map { it.path }
+                stagedPresetRaw = SavedStackCodec.encode(listOf(saved))
+                error = null
+                inspectSavedId = null
+            })
     }
     deleteSaved?.let { saved ->
         AlertDialog(
@@ -645,6 +663,7 @@ fun StackScreen(
             dismissButton = { TextButton(onClick = { deleteSaved = null }) { Text(uiText(language, "Cancel", "取消")) } },
         )
     }
+    exportMix?.let { StackExportDialog(it, language) { exportMix = null } }
     if (saveOpen) {
         SaveStackDialog(
             language = language,

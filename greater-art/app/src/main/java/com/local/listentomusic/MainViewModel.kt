@@ -250,7 +250,8 @@ class MainViewModel internal constructor(
         private var waveformAheadJob: Job? = null
     private var durationProbePath: String? = null
     private val probedDurations = mutableMapOf<String, Long>()
-    private data class PendingPlay(val file: MediaFile, val keepActive: Boolean, val revision: Long)
+    private data class PendingPlay(val file: MediaFile, val keepActive: Boolean, val revision: Long, val singleFile: Boolean,
+        val selectedQueue: List<MediaFile>?, val startMs: Long?)
     private var pendingPlay: PendingPlay? = null
     private var normalQueueRequest: Job? = null
     private var expandRestoredQueue = false
@@ -495,37 +496,55 @@ class MainViewModel internal constructor(
 
     fun playLibraryItem(file: MediaFile) = requestPlay(file, keepActive = true)
 
+    fun playLibraryChoice(file: MediaFile, queue: List<MediaFile>?, startMs: Long?) =
+        requestPlay(file, keepActive = true, selectedQueue = queue, startMs = startMs)
+
     fun play(file: MediaFile) = requestPlay(file, keepActive = false)
 
     private fun isPlayingSelection(player: Player, file: MediaFile) =
         isActiveListSelection(file.path, player.currentMediaItem?.mediaId, playbackRequested(player))
 
-    private fun requestPlay(file: MediaFile, keepActive: Boolean) {
+    fun openSharedMedia(uri: android.net.Uri, type: String?) {
+        val revision = QueueStartOrder.advance()
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                com.local.listentomusic.data.readSingleMedia(getApplication(), uri, type)
+            }
+            if (!QueueStartOrder.isCurrent(revision)) return@launch
+            if (file == null) showActionError("Cannot read this media file.", "無法讀取此媒體檔案。")
+            else requestPlay(file, keepActive = false, singleFile = true, reservedRevision = revision)
+        }
+    }
+
+    private fun requestPlay(file: MediaFile, keepActive: Boolean, singleFile: Boolean = false, reservedRevision: Long? = null,
+        selectedQueue: List<MediaFile>? = null, startMs: Long? = null) {
         clearDisconnectedController()
         val player = _controller.value
         if (keepActive && player != null && isPlayingSelection(player, file)) return
-        val revision = QueueStartOrder.advance()
+        val revision = reservedRevision ?: QueueStartOrder.advance()
         if (player == null) {
             // A tap can arrive while the MediaSession connection is still starting.
             // Keep it instead of silently dropping the user's request.
-            pendingPlay = PendingPlay(file, keepActive, revision)
+            pendingPlay = PendingPlay(file, keepActive, revision, singleFile, selectedQueue, startMs)
             if (controllerLease == null) connectController()
             return
         }
-        playNow(player, file, revision)
+        playNow(player, file, revision, singleFile, selectedQueue, startMs)
     }
 
-    private fun playNow(player: Player, file: MediaFile, revision: Long) {
-        val queue = com.local.listentomusic.model.browsingQueue(file, orderedFiles, scannedFiles)
+    private fun playNow(player: Player, file: MediaFile, revision: Long, singleFile: Boolean,
+        selectedQueue: List<MediaFile>?, startMs: Long?) {
+        val queue = if (singleFile) listOf(file) else selectedQueue ?: com.local.listentomusic.model.browsingQueue(file, orderedFiles, scannedFiles)
         val index = queue.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
-        val resumeAt = if (userPreferences.resumePlayback && file.path == userPreferences.lastPath) {
+        val resumeAt = startMs ?: if (!singleFile && userPreferences.resumePlayback && file.path == userPreferences.lastPath) {
             userPreferences.lastPositionMs
         } else 0L
-        startNormalQueue(player, queue, index, resumeAt, revision)
+        startNormalQueue(player, queue, index, resumeAt, revision, clearRecordingOnStart = startMs == 0L)
     }
 
     /** Every normal queue replacement exits Stack first and shares one startup path. */
-    private fun startNormalQueue(player: Player, queue: List<MediaFile>, index: Int, positionMs: Long, revision: Long) {
+    private fun startNormalQueue(player: Player, queue: List<MediaFile>, index: Int, positionMs: Long, revision: Long,
+        clearRecordingOnStart: Boolean = false) {
         val selected = queue.getOrNull(index) ?: return
         normalQueueRequest?.cancel()
         val stackRevision = com.local.listentomusic.playback.StackPlayback.transportRevision
@@ -547,6 +566,10 @@ class MainViewModel internal constructor(
             player.setMediaItems(queue.map(MediaFile::toMediaItem), index, positionMs.coerceAtLeast(0L))
             player.playWhenReady = true
             player.prepare()
+            if (clearRecordingOnStart) {
+                try { preferences.rememberRecordingPosition(selected.path, 0L) }
+                catch (e: java.io.IOException) { android.util.Log.w("GreaterArt", "Could not clear recording position", e) }
+            }
         }
     }
 
@@ -727,14 +750,20 @@ class MainViewModel internal constructor(
         undoJob?.cancel(); undoAction = action; undoMessage.value = message
         undoJob = viewModelScope.launch { delay(8_000); undoAction = null; undoMessage.value = null }
     }
+    private var browsingTags = false
+    fun setBrowsingTags(enabled: Boolean) {
+        if (browsingTags == enabled) return
+        browsingTags = enabled
+        if (!userPreferences.extendedSearch) refreshMetadata()
+    }
     private fun refreshMetadata() {
         metadataJob?.cancel()
-        if (!userPreferences.extendedSearch) { indexStatus.value = "Basic filenames"; return }
+        if (!userPreferences.extendedSearch && !browsingTags) { indexStatus.value = "Basic filenames"; return }
         val snapshot = scannedFiles
         metadataJob = viewModelScope.launch {
             indexStatus.value = "Indexing ${snapshot.size} files (cached tags reused)"
             delay(800)
-            metadataIndex.enrich(snapshot) { batch -> withContext(Dispatchers.Main) {
+            metadataIndex.enrich(snapshot, includeLyrics = userPreferences.extendedSearch) { batch -> withContext(Dispatchers.Main) {
                 scannedFiles = batch; applySortingAndFilter()
             } }
             indexStatus.value = "Search index ready: ${snapshot.size} files"
@@ -1038,6 +1067,30 @@ class MainViewModel internal constructor(
         }
     }
 
+    suspend fun locateStackFile(id: String, oldPath: String, uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        val replacement = com.local.listentomusic.data.readSingleMedia(app, uri) ?: return@withContext false
+        val legacy = com.local.listentomusic.data.legacyPathForStableKey(replacement.path, com.local.listentomusic.data.storageVolumeRoots(app))
+        val known = stackFiles.value.firstOrNull { it.path == replacement.path || it.path == legacy }
+            ?.takeIf { com.local.listentomusic.data.mediaReadable(app, it) }
+        val key = known?.path ?: replacement.path
+        val resolver = app.contentResolver
+        var acquired = false
+        var saved = false
+        try {
+            if (known == null && resolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission }) {
+                resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                acquired = true
+            }
+            saved = preferences.replaceStackFile(id, oldPath, key)
+            saved
+        } catch (_: SecurityException) { false }
+          catch (_: java.io.IOException) { false }
+        finally {
+            if (acquired && !saved) runCatching { resolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+
     fun deleteStack(id: String) {
         viewModelScope.launch {
             val old = preferences.current().savedStacks.firstOrNull { it.id == id } ?: return@launch
@@ -1167,7 +1220,7 @@ class MainViewModel internal constructor(
                     pendingPlay = null
                     if (QueueStartOrder.isCurrent(requested.revision) &&
                         (!requested.keepActive || !isPlayingSelection(mediaController, requested.file))) {
-                        playNow(mediaController, requested.file, requested.revision)
+                        playNow(mediaController, requested.file, requested.revision, requested.singleFile, requested.selectedQueue, requested.startMs)
                     }
                 }
             }.onFailure {

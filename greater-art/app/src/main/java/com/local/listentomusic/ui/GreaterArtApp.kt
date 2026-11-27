@@ -382,6 +382,7 @@ fun GreaterArtApp(
                                                                                     savedStacks = settings.savedStacks,
                                                                                     onSaveStack = viewModel::saveStack,
                                                                                     onDeleteStack = viewModel::deleteStack,
+                                                                                    onLocateStackFile = viewModel::locateStackFile,
                                                                                     onOpenPlayer = openNowPlayingOverlay,
                                                                                 )
                                                                             } else if (page == 2) {
@@ -476,6 +477,8 @@ fun GreaterArtApp(
                         onAddSelected = viewModel::addAllToPlaylist,
                         onCreateSelected = viewModel::createSelectionPlaylist,
                         onPlay = viewModel::playLibraryItem,
+                        onPlayChoice = viewModel::playLibraryChoice,
+                        onReadBrowseTags = viewModel::setBrowsingTags,
                     )
                                                                             }
                         }

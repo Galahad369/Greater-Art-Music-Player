@@ -71,6 +71,8 @@ class PlaybackService : MediaLibraryService() {
     private var destroyed = false
     private var hadMediaItem = false
     private var saveJob: Job? = null
+    private var recordingDuration: Pair<String, Long>? = null
+    private var lastRecordingPoint: Pair<String, Long>? = null
     private var speedBeforeTemporaryHold: Float? = null
     private var retriedPath: String? = null
     private var gainEnabled = false
@@ -289,6 +291,12 @@ class PlaybackService : MediaLibraryService() {
             }
             override fun onEvents(player: Player, events: Player.Events) {
                 PlaybackWidget.update(this@PlaybackService, player.mediaMetadata.title?.toString() ?: "Greater Art", playbackRequested(player), widgetArtwork)
+                val item = player.currentMediaItem
+                if (stackCoordinator.active || item == null || item.mediaMetadata.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO) {
+                    recordingDuration = null
+                } else if (player.duration > 0) {
+                    recordingDuration = item.mediaId to player.duration
+                } else if (recordingDuration?.first != item.mediaId) recordingDuration = null
             }
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 com.local.listentomusic.data.MediaCaches.setVideoPlayback(tracks.isTypeSelected(C.TRACK_TYPE_VIDEO))
@@ -347,6 +355,14 @@ class PlaybackService : MediaLibraryService() {
                 scheduleSave()
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                // On a queue replacement the player's getters already describe the new item.
+                // The callback still carries the old item's exact position.
+                recordingDuration?.let { (path, duration) ->
+                    if (oldPosition.mediaItem?.mediaId == path && (newPosition.mediaItem?.mediaId != path ||
+                            reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)) {
+                        rememberRecording(path, duration, oldPosition.positionMs)
+                    }
+                }
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) stackCoordinator.onMainSeek()
             }
             override fun onRepeatModeChanged(repeatMode: Int) = scheduleSave()
@@ -445,6 +461,7 @@ class PlaybackService : MediaLibraryService() {
         // Player is main-thread-only; read state here, then only the disk write runs on IO.
         val savedPath = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
         val savedPosition = player.currentPosition
+        recordingDuration?.takeIf { it.first == savedPath }?.let { rememberRecording(it.first, it.second, savedPosition) }
         val savedSpeed = speedBeforeTemporaryHold ?: player.playbackParameters.speed
         val savedRepeat = player.repeatMode
         persistPlayback(savedPath, savedPosition, savedSpeed, savedRepeat)
@@ -609,9 +626,22 @@ class PlaybackService : MediaLibraryService() {
         if (!::player.isInitialized) return
         val path = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
         val position = player.currentPosition
+        recordingDuration?.takeIf { !stackCoordinator.active && it.first == path }?.let { rememberRecording(it.first, it.second, position) }
         val speed = speedBeforeTemporaryHold ?: player.playbackParameters.speed
         val repeat = if (::stackCoordinator.isInitialized) stackCoordinator.repeatModeForPersistence else player.repeatMode
         persistPlayback(path, position, speed, repeat)
+    }
+
+    private fun rememberRecording(path: String, duration: Long, position: Long) {
+        val ms = com.local.listentomusic.model.RecordingResume.point(duration, position) ?: return
+        val snapshot = path to ms
+        if (snapshot == lastRecordingPoint) return
+        lastRecordingPoint = snapshot
+        // Start DataStore edits in callback order; a final transition can outlive the service.
+        CoroutineScope(Dispatchers.Main.immediate).launch {
+            try { preferences.rememberRecordingPosition(path, ms) }
+            catch (e: java.io.IOException) { android.util.Log.w("PlaybackService", "Could not save recording position", e) }
+        }
     }
 
     private fun persistPlayback(path: String?, position: Long, speed: Float, repeat: Int) {
