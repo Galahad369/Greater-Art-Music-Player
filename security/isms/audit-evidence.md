@@ -10,11 +10,11 @@
 | Policies | Signed policy with published effective date, review cycle and distribution | DRAFT |
 | Assets/classification | Repo/CI/accounts/keys/APKs/end-user and test data inventory, classification/retention | MISSING |
 | Risk method | Approved scoring and criteria, authorized risk acceptance, current risk register | DRAFT |
-| Risk treatment / SoA | Approved all-93-control SoA, decisions, implementation evidence and due dates | INCOMPLETE |
+| Risk treatment / SoA | Approved all-93-control SoA, decisions, implementation evidence and due dates | DRAFT worksheet; no approved treatment decisions |
 | Access | Account and CI access reviews, 2FA/permissions proof, signing key custody | MISSING |
 | Vulnerability | Private intake test, issue triage, remediation timeline, rescans and reviewer sign-off | PARTIAL |
 | Development & suppliers | Documented PR reviews, pinned dependencies, test failures/waivers, supplier reassessment | PARTIAL |
-| Release | Signed build artifact hash, tag/source identity, signing certificate, no-secret-leak log | MISSING for current source |
+| Release | Signed build artifact hash, tag/source identity, signing certificate, no-secret-leak log | PARTIAL: static 1.22.57 maintenance file; no original publisher identity, source attestation or exact-device smoke |
 | Recovery/incidents | Response playbook, incident exercise, backup/restore and secure rotation proof | MISSING |
 | Internal audit | Independent plan, criteria, sampling, interviews, findings and corrective actions | NOT PERFORMED |
 | Management review | Date, management attendees, risks, objectives, feedback, decisions/resources/actions | NOT PERFORMED |

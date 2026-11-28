@@ -16,8 +16,10 @@ This command syncs **already committed work**. It does not guess which files to 
 - Hides historical release APKs locally using Git sparse checkout. They remain tracked and recoverable on GitHub. All other project files stay visible. This is not a deletion commit or a history rewrite.
 - If main contains **only committed APK deletions**, preserves the complete original commit at `refs/archive/apk-cleanup-<full SHA>` and verifies that ref before returning main to origin/main. Mixed code changes, dirty files, detached HEAD and in-progress operations stop safely. No stashes are dropped.
 - Validates source versions and immutable releases before publishing code. Creates a feature branch when necessary; never pushes directly to protected main.
-- Creates or reuses a PR, enables normal auto-merge and waits for required checks. A failed check leaves the branch and PR intact. A review requirement is not bypassed.
-- After merge, fast-forwards local main and removes its merged Codex feature branch. It never merges unrelated branches, touches the blocked privacy PR or rewrites public history.
+- Creates or reuses a PR, waits for required checks, then **stops at READY FOR REVIEW**. It never auto-merges: a passing CI run is not approval of the final diff. A failed check leaves the branch and PR intact.
+- After you review the exact diff, merge only that reviewed head with `python -X utf8 scripts\sync-greater-art.py --merge-approved <40-char-head-SHA>`. The command refuses to merge if the live PR head changed, if local HEAD differs, or if required checks fail. `--match-head-commit` rejects any post-review push.
+- After the explicit merge, fast-forwards local main and removes its merged Codex feature branch. It never merges unrelated branches, touches the blocked privacy PR or rewrites public history.
+- `python -X utf8 scripts/repo-doctor.py --check` prints a read-only health report (main SHA, remote branches, open PRs, version identities, recent CI, blockers). It has no write, merge, branch-delete or publish capability.
 
 You can see recovery refs with `git for-each-ref refs/archive`. Inspect one with `git show <ref>`. These refs are private local recovery records; do not upload them indiscriminately, because archived history may contain old private paths.
 

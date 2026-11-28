@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.69 (code 390)**
+Current source: **1.22.70 (code 391)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -568,3 +568,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.67 (code 388): Library and Settings select folders through a short-lived private activity. Save only read access there; do not forward the tree grant to the player. SOURCE_ONLY. Check effective sibling write access after return, not just persisted flags.
 - 1.22.68 (code 389): Use the approved larger-wave B02 mark on Android, unify the Library-family navigation, Settings controls and Stack alignment review, and compare all measured native-lag rivals before accepting a sound offset. Recompute cached automatic sound maps; preserve manual values, picture alignment, and playback quality. SOURCE_ONLY in the public release ledger.
 - 1.22.69 (code 390): Locate individual missing saved Stack files, open one local media URI from Files, browse Library by artist/album/folder, continue individual long videos, export a Stack to WAV, and choose fullscreen audio or subtitles. SOURCE_ONLY in the public release ledger.
+- 1.22.70 (code 391): Require explicit review before the safe-sync helper merges a PR; pin the reviewed head SHA, check current required CI, and add a read-only repository doctor plus offline integration tests. No playback or media-quality changes. SOURCE_ONLY; no 1.22.70 APK was built or verified in this commit.

@@ -4,13 +4,20 @@ This file describes the **current repository state only**. Historical session no
 
 **Project:** `greater-art/` in the repository checkout
 
+## Workspace and output map
+
+- The canonical Android Gradle project is `greater-art/`; the app module is `greater-art/app/`.
+- Local APK candidates, signing material and device receipts stay outside this public repository. Do not add private APKs, keys, media or raw device evidence here.
+
 **Alignment experiment notebook:** [What worked, what failed and what to test next](docs/STACK_ALIGNMENT_LAB_NOTEBOOK.md). Read this before repeating a Stack experiment. Keep original failures and distinguish app behavior, harness errors, diagnostic evidence and acceptance. The owner-approved isolated Audalign + Sync Toolbox benchmark now completes all74 cases in three baseline modes plus a documented key-change variant. Raw matching still follows the980ms singer instead of the700ms backing; negative controls also return matches/paths. Key-aware chroma improves coarse Forte timing but does not qualify backing identity or2ms output. No production tool/engine adoption, app change, push or merge followed these results.
 
 ## Current Android builds
 
-**1.22.69/code 390 — local file and playback workflows.** Locate updates one saved slot in place and moves the primary identity with it. Open with is a separate, transient, single-file playback request; it does not import that file or authorize a folder. Keep Browse by next to the Library filter; keep resume prompts off ordinary songs. Save Stack preserves the editable mix; Export mix writes a separate WAV. Fullscreen Tracks must not recreate the video surface to show sidecar captions. Device acceptance belongs to the exact private APK, not this source entry. Preserve the public release and its signer.
+**1.22.70/code 391 — repository sync tooling; SOURCE_ONLY.** The safe-sync helper now waits for required checks, stops for review, and merges only the exact reviewed PR head SHA. A read-only repository doctor and offline safety tests are included. App runtime and media quality do not change. No 1.22.70 APK was built or verified in this commit.
 
-**Current 1.22.68/code 389 — Android design and Stack timing:** The launcher, splash and in-app mark use B02 option 02 (larger trailing waveform). Library-family tabs track the selected page, Settings uses theme colors, and Stack review separates timing evidence from the actions. Native sound refinement now compares every measured rival outside the existing exclusion radius; a near-tie stays unasserted. Computed sound maps use format 12 so an old ambiguous result cannot be reused. Do not clear saved Stacks or manual offsets. The paired timing tests cover a repeat that fooled the former code and a unique match that must still pass. This does not establish that six different singers are aligned in the actual A55 mix. Picture alignment, production playback and native video quality are unchanged. A private maintenance build does not replace the verified public APK.
+**Previous 1.22.69/code 390 candidate — private and not a public release.** On `GreaterArt_A55_API36`, the exact local candidate passed checks for saved Stack file replacement/cancel/reload, opening one `content://` audio URI, artist/album/folder browsing, long-video Continue/Start over, two-source WAV export, and fullscreen audio/subtitle selection. It uses a private maintenance signer that differs from the approved public release signer. Keep its APK and receipts in the owner-controlled local output folder; do not upload them or call the candidate a public release. The full JVM suite was not rerun after the `LibraryBrowseResumeTest.folderUsesTheDiscoveredPathNotOpaqueProviderIds` fix because the configured JDK 21 was unavailable. The export smoke was emulator evidence, not physical-phone acceptance or a listening test.
+
+**Previous 1.22.68/code 389 — Android design and Stack timing:** The launcher, splash and in-app mark use B02 option 02 (larger trailing waveform). Library-family tabs track the selected page, Settings uses theme colors, and Stack review separates timing evidence from the actions. Native sound refinement now compares every measured rival outside the existing exclusion radius; a near-tie stays unasserted. Computed sound maps use format 12 so an old ambiguous result cannot be reused. Do not clear saved Stacks or manual offsets. The paired timing tests cover a repeat that fooled the former code and a unique match that must still pass. This does not establish that six different singers are aligned in the actual A55 mix. Picture alignment, production playback and native video quality are unchanged. A private maintenance build does not replace the verified public APK.
 
 **Previous 1.22.67/code 388 — selected-folder grant lifetime, SOURCE_ONLY:** Android Files can return temporary write access for an entire folder even when the app persists only read. The Library and Settings now use a private, short-lived result owner. It saves read access before finishing and reports only the save outcome and whether a rescan is needed. Verify the original Library is still alive, a known synthetic child remains readable, and its tree-qualified URI cannot open for write after return. Exercise cancellation, rotation and same-folder recovery separately. This does not remove All Files Access from the manifest or prove device behavior.
 
@@ -85,7 +92,7 @@ No Ambient decoder/path, media quality, data, signing, Nodes, Stack mix or deskt
 changes. CI on exact new head and real A55/optimized visual/surface testing
 remain outstanding; preserve immutable verified1.21.93 and source47 evidence.
 
-**Current 1.22.47/code 368 — PR #246 review correction, SOURCE_ONLY:**
+**Previous 1.22.47/code 368 — PR #246 review correction, SOURCE_ONLY:**
 [Review repair and exact verification boundary](docs/FULLSCREEN_AMBIENT_PARITY_1.22.47.md).
 The prior eligible fullscreen SDR frame-Ambient compositor and native HDR/Power-saving
 fallback are preserved. Contrasting themed fullscreen speed/timeline glyphs now have
@@ -98,7 +105,7 @@ exact A55/optimized visual acceptance are separate and **not yet completed**.
 Preserve original signing, immutable verified1.21.93, video quality, Stack, Nodes,
 and all 46 historical evidence.
 
-**Current 1.22.46/code 367 — fullscreen Ambient + Now Playing control parity, SOURCE_ONLY:**
+**Previous 1.22.46/code 367 — fullscreen Ambient + Now Playing control parity, SOURCE_ONLY:**
 [Scope and verification boundary](docs/FULLSCREEN_AMBIENT_PARITY_1.22.46.md).
 Reuses the existing one-decoder, same-frame SDR Ambient compositor in eligible fullscreen presentations, including actual Fit video bounds, Crop and interactive zoom/pan. Unsupported/HDR/power-saving footage retains the native SurfaceView and periodic sample fallback; no general HDR or zero-latency parity claim.
 Refresh full artwork on cache miss as Expanded already does. Video controls choose the selected theme color only when it passes both light/dark frame contrast probes, otherwise keep the existing fixed high-contrast glyph. Give controls an existing black local plate; align normal-player bottom transport consistently and tint its speed caption. No Nodes, Stack sync, offline/storage, release keys or verified APK changes. **This source proposal is not yet built or visually verified**; the earlier draft
@@ -108,7 +115,7 @@ reuse1.22.45, and adopt clean1.22.46/code367 with a documented consumed transiti
  test exact PR head via CI, optimized assembly and A55 actual fullscreen/portrait/SRD/HDR/battery-saving/geometry gestures before accepting it. Preserve verified1.21.93 and 1.22.44 source history.
 
 
-**Current 1.22.44/code 365 — versioned Gradle 9.9.1 update, SOURCE_ONLY:**
+**Previous 1.22.44/code 365 — versioned Gradle 9.9.1 update, SOURCE_ONLY:**
 [Review and acceptance](docs/GRADLE_1.22.44.md). Carry PR242's exact wrapper changes
 in the same commit as the required version bump. The original bot commit fails
 the per-commit version guard, so a later bump cannot repair its ancestry. Preserve
@@ -2900,7 +2907,7 @@ The owner reports smoother scrolling. [The Library performance report](../docs/L
 
 ### September 26 — 1.13.15 removed portrait audio top bar (local)
 
-- Removed `NowPlayingTopBar` from `AudioPlayer` composable (portrait audio mode). The top bar had 5 buttons (PiP, Home, Locate, Fullscreen, Close) in a single 50.dp black bar — excessive for audio-only playback. Close/Home/Back navigation is now handled by system gestures. Fullscreen/PiP remain accessible from immersive video mode's top bar.
+- Removed `NowPlayingTopBar` from `AudioPlayer` composable (portrait audio mode). The top bar had 5 buttons (PiP, Home, Locate, Fullscreen, Close) in a single 50.dp black bar — excessive for audio-only playback. Close, Home, and Back navigation now use system gestures. Fullscreen/PiP remain accessible from immersive video mode's top bar.
 - Removed `fullscreen`, `onHome`, `onClose`, `onPictureInPicture`, `onFullscreen` parameters from `AudioPlayer` signature and call site in `NowPlayingScreen`.
 - APK rebuilt and restored to `releases/GreaterArt-1.13.15.apk` (SHA `b06ebf64fc29f55208e9ad711cee139f67b397739e0bb96eabd08bf9f2d9c309`) after an accidental delete; includes the now-reverted thumbnailCache experiment.
 - **AV Note:** first build with correct JDK (C:\Program Files\Android\openjdk\jdk-21.0.8) succeeded. Subsequent runs use cached tasks. Rebuild with `JAVA_HOME="/c/Program Files/Android/openjdk/jdk-21.0.8" ./gradlew :app:assembleDebug --no-daemon`.

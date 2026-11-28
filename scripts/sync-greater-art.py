@@ -8,7 +8,6 @@ import re
 import shutil
 import subprocess
 import sys
-import time
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "Galahad369/Greater-Art-Music-Player"
@@ -101,7 +100,7 @@ def repair_cleanup(root):
 
 def gh_command():
     found = shutil.which("gh")
-    fallback = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "GitHub CLI/gh.exe"
+    fallback = Path(os.environ.get("ProgramFiles", "C:/Program Files/")) / "GitHub CLI/gh.exe"
     if found:
         return found
     if fallback.is_file():
@@ -109,11 +108,36 @@ def gh_command():
     raise RuntimeError("GitHub CLI missing. Install GitHub CLI and run: gh auth login")
 
 
-def sync(root, args):
-    require_clean(root)
+def merge_args(url, head_sha):
+    """Explicit approval: never --auto, and refuse if the PR head changed after review."""
+    if not re.fullmatch(r"[0-9a-f]{40}", head_sha):
+        raise RuntimeError("--merge-approved needs the full 40-char reviewed head SHA.")
+    return ("pr", "merge", url, "--merge", "--match-head-commit", head_sha)
+
+
+def check_remote(root):
     remote = git(root, "remote", "get-url", "origin").removesuffix(".git").rstrip("/")
     if remote not in (f"https://github.com/{REPOSITORY}", f"git@github.com:{REPOSITORY}"):
         raise RuntimeError("origin is not the expected Greater Art repository; refusing network writes.")
+
+
+def finish_sync(root, branch, args):
+    require_clean(root)
+    git(root, "fetch", "origin", "--prune")
+    git(root, "merge-base", "--is-ancestor", "main", "origin/main")
+    git(root, "switch", "main")
+    git(root, "merge", "--ff-only", "origin/main")
+    if branch.startswith("codex/"):
+        if branch in git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/").splitlines():
+            git(root, "branch", "-d", branch)
+    if args.latest_apk_only:
+        latest_only(root)
+    print("Merged; clean local main matches origin/main. No unrelated branches were touched.")
+
+
+def sync(root, args):
+    require_clean(root)
+    check_remote(root)
     if not args.apply:
         print(git(root, "status", "--short", "--branch"))
         print("Read-only check; remote refs may be cached. Double-click Sync-GreaterArt.cmd to apply safely.")
@@ -161,37 +185,48 @@ def sync(root, args):
         "--body", "Guarded local sync: version/immutable-release checks passed. Required CI remains mandatory. "
         "No force push, history rewrite, automatic staging or conflict resolution. Review commits and HANDOFF before acceptance.")
     print(f"PR: {url}", flush=True)
-    run(root, gh, "pr", "merge", url, "--auto", "--merge", "--delete-branch")
     print("Waiting for required CI; do not close this window. Failed checks leave all work intact.", flush=True)
     print(run(root, gh, "pr", "checks", url, "--required", "--watch", "--interval", "30", timeout=1200))
-    for _ in range(12):
-        state = run(root, gh, "pr", "view", url, "--json", "state", "--jq", ".state")
-        if state == "MERGED":
-            break
-        time.sleep(5)
-    else:
-        raise RuntimeError(f"Checks passed but PR is not merged yet. Review/approval may be needed: {url}")
+    head = git(root, "rev-parse", "HEAD")
+    print(f"READY FOR REVIEW — no merge performed. Review the exact diff at {url}", flush=True)
+    print(f"After approval, merge only this reviewed head: python scripts/sync-greater-art.py --merge-approved {head}", flush=True)
+
+
+def approved_merge(root, args):
+    """Merge only a reviewed head SHA. Refuse if the PR advanced since approval."""
     require_clean(root)
+    check_remote(root)
+    gh = gh_command()
+    run(root, gh, "auth", "status")
     git(root, "fetch", "origin", "--prune")
-    git(root, "merge-base", "--is-ancestor", "main", "origin/main")
-    git(root, "switch", "main")
-    git(root, "merge", "--ff-only", "origin/main")
-    if branch.startswith("codex/"):
-        if branch in git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads/").splitlines():
-            git(root, "branch", "-d", branch)
-    if args.latest_apk_only:
-        latest_only(root)
-    print("Merged; clean local main matches origin/main. No unrelated branches were touched.")
+    branch = git(root, "branch", "--show-current")
+    if branch == "main":
+        raise RuntimeError("Check out the synced codex/sync-* branch before --merge-approved.")
+    prs = json.loads(run(root, gh, "pr", "list", "--repo", REPOSITORY, "--head", branch, "--state", "open", "--json", "url,headRefOid"))
+    if len(prs) != 1:
+        raise RuntimeError(f"Expected one open PR for {branch}; found {len(prs)}. No merge performed.")
+    url, live_head = prs[0]["url"], prs[0]["headRefOid"]
+    if live_head != args.merge_approved:
+        raise RuntimeError(f"Reviewed SHA {args.merge_approved} != live PR head {live_head}; refusing to merge.")
+    if git(root, "rev-parse", "HEAD") != args.merge_approved:
+        raise RuntimeError("Local HEAD != reviewed SHA; refusing to merge. Nothing changed.")
+    run(root, gh, "pr", "checks", url, "--required")
+    run(root, gh, *merge_args(url, args.merge_approved))
+    finish_sync(root, branch, args)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="Fetch, validate, PR/CI/merge and sync; otherwise inspect only")
+    parser.add_argument("--apply", action="store_true", help="Fetch, validate, push branch and open PR (no merge); otherwise inspect only")
+    parser.add_argument("--merge-approved", metavar="SHA", help="Merge a reviewed 40-char head SHA (refuses if PR head changed)")
     parser.add_argument("--latest-apk-only", action="store_true", help="Hide older APKs locally, never delete them from Git")
     parser.add_argument("--repair-apk-cleanup", action="store_true", help="Archive deletion-only main commits before restoring remote main")
     args = parser.parse_args()
     try:
-        sync(ROOT, args)
+        if args.merge_approved:
+            approved_merge(ROOT, args)
+        else:
+            sync(ROOT, args)
         return 0
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
         print(f"STOPPED SAFELY: {error}", file=sys.stderr)

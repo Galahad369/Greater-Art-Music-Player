@@ -1,0 +1,11 @@
+{
+  "extensions": {
+    ".inl": "cpp",
+    ".h": "cpp"
+  },
+  "exclude": [
+    "desktop/winui/artifacts/",
+    "desktop/winui/bin/",
+    "desktop/winui/obj/"
+  ]
+}
