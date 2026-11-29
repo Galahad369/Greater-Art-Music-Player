@@ -46,6 +46,14 @@ function Add-Finding {
         Write-Output "::error title=Public repository audit::$annotation"
     }
 }
+function Get-PathId([string]$RelativePath) {
+    $hasher = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return [System.BitConverter]::ToString(
+            $hasher.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($RelativePath))
+        ).Replace("-", "").Substring(0, 12).ToLowerInvariant()
+    } finally { $hasher.Dispose() }
+}
 
 Invoke-Git rev-parse --is-inside-work-tree | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Not a Git worktree: $root" }
@@ -88,12 +96,19 @@ foreach ($relativePath in $workingFiles) {
     try {
         $path = Join-Path $root $relativePath
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
-        $item = Get-Item -LiteralPath $path
+        # Test-Path sees hidden files, but Get-Item needs -Force to read their metadata.
+        $item = Get-Item -LiteralPath $path -Force
         if ($item.Length -gt 5MB -or $item.Extension -eq ".apk") { continue }
         $content = [System.IO.File]::ReadAllText($path)
         if ($content -match $credentialPattern) { Add-Finding "Credential pattern in working file" }
         if ($content -match $localPathPattern) { Add-Finding "Workstation home path in working file" }
-    } catch [System.IO.IOException] { Add-Finding "Working file could not be read" } catch [System.UnauthorizedAccessException] { Add-Finding "Working file access denied" }
+    } catch [System.IO.IOException] {
+        $exceptionName = $_.Exception.GetType().Name
+        Add-Finding "Working file could not be read ($exceptionName; path-id $(Get-PathId $relativePath))"
+    } catch [System.UnauthorizedAccessException] {
+        $exceptionName = $_.Exception.GetType().Name
+        Add-Finding "Working file access denied ($exceptionName; path-id $(Get-PathId $relativePath))"
+    }
 }
 
 Write-Host "Scanning history for sensitive filenames..."

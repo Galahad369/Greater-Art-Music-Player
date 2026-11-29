@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Synthetic checks for the history and working-tree guards; all Git setup stays in temporary fixtures."""
+import os
 import re
 import runpy
 import shutil
@@ -31,12 +32,23 @@ class PathPatternTests(unittest.TestCase):
             script = Path(__file__).resolve().with_name('audit-public-repo.ps1')
             def scan():
                 return subprocess.run([shell, '-NoProfile', '-File', str(script), temporary], capture_output=True, timeout=40)
+            def hide_on_windows(path):
+                if os.name == 'nt':
+                    subprocess.run(['attrib', '+H', str(path)], check=True, capture_output=True)
+
             (root / 'safe.txt').write_text('docs/project/readme', encoding='utf-8')
-            self.assertEqual(0, scan().returncode)
+            hidden = root / '.scanner-settings'
+            hidden.write_text('docs/project/readme', encoding='utf-8')
+            hide_on_windows(hidden)
+            subprocess.run(['git', '-C', temporary, 'add', '--', hidden.name], check=True, capture_output=True)
+            self.assertEqual(0, scan().returncode, 'Readable hidden files must not fail the audit')
             marker = "Synthetic O'Neil"
             private_name = 'PrivateFilenameCanary'
             for name, path in [(private_name + ' 測試.txt', windows_root), ('space name.txt', mac_root), ('未追蹤.txt', linux_root)]:
                 (root / name).write_text(path + marker + '/Documents', encoding='utf-8')
+            hidden_canary = root / ('.' + private_name)
+            hidden_canary.write_text(linux_root + marker + '/Documents', encoding='utf-8')
+            hide_on_windows(hidden_canary)
             subprocess.run(['git', '-C', temporary, 'add', '--', private_name + ' 測試.txt'], check=True, capture_output=True)
             apk = root / (private_name + ' 測試.apk')
             with zipfile.ZipFile(apk, 'w') as container:
@@ -44,7 +56,7 @@ class PathPatternTests(unittest.TestCase):
             subprocess.run(['git', '-C', temporary, 'add', '--', apk.name], check=True, capture_output=True)
             found = scan()
             self.assertEqual(1, found.returncode, 'Public guard must reject this synthetic checkout')
-            self.assertEqual(3, found.stdout.count(b'[FAIL] Workstation home path in working file'))
+            self.assertEqual(4, found.stdout.count(b'[FAIL] Workstation home path in working file'))
             self.assertEqual(1, found.stdout.count(b'[FAIL] Sensitive entry inside tracked APK'))
             self.assertNotIn(marker.encode(), found.stdout + found.stderr)
             self.assertNotIn(private_name.encode(), found.stdout + found.stderr)

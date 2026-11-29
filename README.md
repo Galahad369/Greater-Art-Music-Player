@@ -4,9 +4,11 @@
 
 Greater Art is a local-first Android audio and video player. This repository contains the app, its documentation, release APKs, and the checks used to build and audit it: `Galahad369/Greater-Art-Music-Player`.
 
+[Repository layout](docs/WORKSPACE_LAYOUT.md) · [Current Android handoff](greater-art/HANDOFF.md) · [Verified APKs](greater-art/releases/)
+
 > **Vibe-coded disclosure:** Greater Art was built through iterative work with AI coding agents. Human direction, product decisions, device feedback, and acceptance guide the work; substantial code and documentation are AI-assisted.
 
-- Latest Android source: **1.22.70 (code 391) — SOURCE_ONLY**. This update versions the reviewed-PR sync tooling; it does not change playback behavior. The most recent local A55-tested candidate is 1.22.69, signed with a private maintenance key and kept outside this public repository. The approved public 1.21.93 APK remains unchanged. See the [Android handoff](greater-art/HANDOFF.md) for test limits.
+- Latest Android source: **1.22.71 (code 392) — SOURCE_ONLY**. This update repairs the Linux privacy audit for hidden files and reorganizes documentation. Playback is unchanged. The most recent local A55-tested candidate is 1.22.69, signed with a private maintenance key and kept outside this public repository. The approved public 1.21.93 APK remains unchanged. See the [Android handoff](greater-art/HANDOFF.md) for test limits.
 - The retained [1.22.33 disabled PCM experiment](greater-art/docs/STACK_PCM_KERNEL_1.22.33.md) remains disabled. Its incomplete high-resolution/function gates and the full six-take backing/output goal remain open.
 - [Later acceptance checkpoint](greater-art/docs/STACK_ALIGNMENT_ACCEPTANCE_1.22.33.md): current A55 picture Quick/Wide regressions pass. A different clean-reference sound experiment passes 18 known numeric controls but fails a stronger independent-region check and the six-original target. Earlier actual-mix gain failures remain. No production adoption, full backing or release acceptance.
 - Verified repository download: [GreaterArt-1.21.93.apk](greater-art/releases/GreaterArt-1.21.93.apk), code 316. [Release receipt and verification limits](greater-art/docs/RELEASE_1.21.93.md).

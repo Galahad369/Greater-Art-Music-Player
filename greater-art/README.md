@@ -4,7 +4,7 @@ Greater Art is a native Kotlin/Jetpack Compose player for local music and video.
 
 ## Current Android builds
 
-- Latest source: **1.22.70 / code 391 — SOURCE_ONLY** in the public release ledger. This commit changes only repository sync tooling and version metadata; it does not change app behavior. The most recent local A55-tested candidate is 1.22.69, signed with a private maintenance key and stored outside this public repository. It is not a public release. The approved public 1.21.93 download is unchanged. See [HANDOFF.md](HANDOFF.md) for acceptance limits.
+- Latest source: **1.22.71 / code 392 — SOURCE_ONLY** in the public release ledger. This update repairs the Linux privacy audit and reorganizes the workspace documentation. App behavior is unchanged. The latest local A55-tested candidate, 1.22.69, uses a private maintenance key and stays outside the public repository. The approved public 1.21.93 download is unchanged. See [HANDOFF.md](HANDOFF.md) for acceptance limits.
 
 In **Stack → Saved Stacks**, open an incomplete mix and choose **Locate file** for the missing take. Its slot, levels, timing and primary role stay in place. Use **Save Stack** for an editable preset or **Export mix as WAV** for an audio file. Android Files can also open a single audio or video file in Greater Art without importing its folder. In Library, use **Browse by** for artists, albums or folders. Long videos have separate continue points. In fullscreen, **Audio and subtitles** selects an embedded track or opens a local SRT/WebVTT caption file.
 - The retained [1.22.33 disabled PCM experiment](docs/STACK_PCM_KERNEL_1.22.33.md) and its incomplete backing/output/parity gates remain unchanged. No production engine replacement, public release, push or merge.
