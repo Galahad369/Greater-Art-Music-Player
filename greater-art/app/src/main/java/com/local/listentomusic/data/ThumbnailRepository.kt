@@ -458,6 +458,9 @@ class ThumbnailRepository(private val context: Context) {
         }
     }
 
+    // The edit dialog may be cancelled. Never put an unsaved picker preview in either cache.
+    internal suspend fun previewArtwork(uri: String): Bitmap? = withContext(Dispatchers.IO) { customArtwork(uri) }
+
     private fun customArtwork(uri: String): Bitmap? = if (uri.isBlank()) null else runCatching {
         if (Build.VERSION.SDK_INT < 28) {
             val parsed = android.net.Uri.parse(uri)

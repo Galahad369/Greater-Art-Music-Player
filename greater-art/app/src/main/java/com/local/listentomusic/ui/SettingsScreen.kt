@@ -146,8 +146,10 @@ fun SettingsScreen(
     scopedDiscoveredMedia: List<com.local.listentomusic.model.MediaFile>,
     onScanScopedDownloads: () -> Unit,
     onChooseScopedFolder: () -> Unit,
+    onLegacyStorageAccess: () -> Unit,
     onPreviewScopedFolder: () -> Unit,
     onClearScopedFolder: () -> Unit,
+    onRetryDocumentReleases: () -> Unit,
     onReplayGainEnabled: (Boolean) -> Unit,
     onBluetoothOnlyListening: (Boolean) -> Unit,
     onBlackDiscMode: (Boolean) -> Unit,
@@ -423,7 +425,7 @@ fun SettingsScreen(
                         { if (it >= 60_000L) "1m" else "${it / 1000}s" },
                         onSeekOffset,
                     )
-                    SwitchSetting(uiText(language, "Resume last position", "接續上次位置"), uiText(language, "Continue the last file where you stopped.", "從上次停止的位置繼續播放。"), preferences.resumePlayback, onResumePlayback)
+                    SwitchSetting(uiText(language, "Resume last position", "接續上次位置"), uiText(language, "Resume the last file. Videos of 10 minutes or more also remember their own positions.", "接續上一個檔案。每段達 10 分鐘的影片也會記住各自的播放位置。"), preferences.resumePlayback, onResumePlayback)
                     SwitchSetting(uiText(language, "Automatic floating playback", "自動浮動播放"), uiText(language, "Keep playing in the selected floating mode when leaving the app.", "離開應用程式時，以所選浮動模式繼續播放。"), preferences.autoPictureInPicture, onAutoPictureInPicture)
                     ChoiceSetting(
                         uiText(language, "Floating playback mode", "浮動播放模式"),
@@ -507,7 +509,18 @@ fun SettingsScreen(
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
                         OutlinedButton(onClick = onChooseScopedFolder) {
-                            Text(uiText(language, "Choose folder", "選擇資料夾"))
+                            Text(scopedChooseFolderLabel(language))
+                        }
+                        if (preferences.scopedMediaTreeUri == null) {
+                            TextButton(onClick = onLegacyStorageAccess) {
+                                Text(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
+                                    scopedText(language, "All files access (optional)", "所有檔案存取權（選用）",
+                                        "すべてのファイルへのアクセス（任意）", "Zugriff auf alle Dateien (optional)",
+                                        "Accès à tous les fichiers (facultatif)", "存取所有檔案（可選）")
+                                else scopedText(language, "Legacy storage access (optional)", "舊版儲存空間權限（選用）",
+                                    "従来のストレージアクセス（任意）", "Alter Speicherzugriff (optional)",
+                                    "Ancien accès au stockage (facultatif)", "舊式儲存權限（可選）"))
+                            }
                         }
                         if (preferences.scopedMediaTreeUri != null) {
                             TextButton(onClick = onPreviewScopedFolder) {
@@ -518,11 +531,15 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    if (preferences.hasPendingDocumentRelease) TextButton(onClick = onRetryDocumentReleases) {
+                        Text(scopedText(language, "Retry removing old access", "重試移除舊權限", "古いアクセス権の削除を再試行",
+                            "Alte Zugriffsrechte erneut entfernen", "Réessayer de retirer les anciens accès", "重試移除舊權限"))
+                    }
                     Text(scopedPreview, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(uiText(language,
-                        "Selecting a folder now uses it as the Library source. Clear it to return to Download. URI sharing, deletion and sidecar files are not migrated yet.",
-                        "選擇資料夾後，音樂庫會使用該資料夾；清除後返回下載資料夾。URI 分享、刪除及附屬檔案尚未完成遷移。"),
+                        "Library uses the selected folder. Clear it to return to Download. To delete an original, select that file again and confirm. Some providers do not support deletion.",
+                        "音樂庫會使用所選資料夾。清除後返回下載資料夾。刪除原始檔案時，需重新選取該檔案並確認。部分提供者不支援刪除。"),
                         style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = onScanScopedDownloads) {
                         Text(scopedScanLabel(language))

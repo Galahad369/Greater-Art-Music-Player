@@ -39,9 +39,11 @@ internal fun stackNativeLagUs(primary: FloatArray, companion: FloatArray, rate: 
     // Visit every native-sample lag: skipping lags can miss narrow attacks entirely.
     // Subsample the comparison points, not the timing candidates, to bound work.
     val stride = maxOf(1, n / 4096)
+    val candidateScores = DoubleArray(2 * radius + 1)
     for (lag in -radius..radius) {
         checkActive()
         val value = correlation(lag, stride)
+        candidateScores[lag + radius] = value
         if (value > score) { score = value; best = lag }
     }
     val seed = best
@@ -52,9 +54,10 @@ internal fun stackNativeLagUs(primary: FloatArray, companion: FloatArray, rate: 
         if (value > score) { score = value; best = lag }
     }
     if (score < .45 || abs(best) >= radius) return null
-    val alternative = (-radius..radius step step).filter { abs(it - best) > rate / 500 }
-        .maxOfOrNull { checkActive(); correlation(it, stride) } ?: -1.0
-    if (score - alternative < .02) return null
+    // Reuse every first-pass lag: a repeated attack can fall between coarse-grid rivals.
+    for (lag in -radius..radius) {
+        if (abs(lag - best) > rate / 500 && score - candidateScores[lag + radius] < .02) return null
+    }
     val correction = stackRefinePeak(doubleArrayOf(correlation(best - 1), score, correlation(best + 1)), 1)
     return (best + correction) * 1_000_000 / rate
 }

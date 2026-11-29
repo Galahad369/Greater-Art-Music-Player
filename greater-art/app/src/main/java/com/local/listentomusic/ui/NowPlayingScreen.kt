@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.ClosedCaption
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.StayCurrentLandscape
 import androidx.compose.material.icons.rounded.StayCurrentPortrait
@@ -957,6 +958,7 @@ private fun VideoPlayerStage(
     val density = LocalDensity.current
     val currentControlsVisible by rememberUpdatedState(controlsVisible)
     val currentImmersive by rememberUpdatedState(immersive)
+    val tracks = LocalFullscreenTracks.current.takeIf { immersive }
     val toolbarBottomPx = if (toolbarWindowBounds != null && stageWindowBounds != null)
         (toolbarWindowBounds!!.bottom - stageWindowBounds!!.top).coerceAtLeast(0f)
     else with(density) { 72.dp.toPx() }
@@ -1040,9 +1042,11 @@ private fun VideoPlayerStage(
             if (!frameAmbient) {
                 VideoSurface(playback.currentPath, controller, onVideoBoundsChanged, Modifier.fillMaxSize(),
                     sharedVideoView, onSharedVideoReleased,
-                    frameMode = if (immersive) frameMode else FullscreenFrameMode.FIT)
+                    frameMode = if (immersive) frameMode else FullscreenFrameMode.FIT,
+                    hideEmbeddedCaptions = tracks?.external != null)
             }
         }
+        tracks?.external?.let { ExternalCaptions(it, controller, Modifier.fillMaxSize()) }
         // PlayerView is a native AndroidView and can consume touches before a
         // parent detector sees them. This transparent layer is the single input
         // surface for fullscreen gestures. It only consumes the transform after a
@@ -1324,6 +1328,7 @@ private fun VideoPlayerStage(
                                         locked = controlsLocked,
                                         lockAttention = lockAttention,
                                         frameMode = frameMode,
+                                        onTracks = tracks?.open,
                                         onToggleFrameMode = onToggleFrameMode,
                                         onLockAnchorBoundsChanged = onLockAnchorBoundsChanged,
                                         onTopBarBoundsChanged = {
@@ -2710,6 +2715,7 @@ internal fun NowPlayingTopBar(
     lockAttention: Boolean = false,
     frameMode: FullscreenFrameMode? = null,
     onToggleFrameMode: (() -> Unit)? = null,
+    onTracks: (() -> Unit)? = null,
     onRotate: (() -> Unit)? = null,
     landscape: Boolean = false,
     onLockAnchorBoundsChanged: (androidx.compose.ui.geometry.Rect) -> Unit = {},
@@ -2737,8 +2743,9 @@ internal fun NowPlayingTopBar(
             with(density) { GaControl.touchTarget.roundToPx() }, insetPx * 2)
         val canToggleFrame = frameMode != null && onToggleFrameMode != null
         val hasSpeed = fullscreen && onSpeed != null
-        val actions = toolbarActionVisibility(32f + (slots - if (hasSpeed) 1 else 0) * 48f, onRotate != null, canToggleFrame)
-        val essentialSlots = (if (onRotate != null) 4 else 3) + (if (canToggleFrame) 1 else 0) + (if (hasSpeed) 1 else 0)
+        val extraSlots = (if (hasSpeed) 1 else 0) + (if (onTracks != null) 1 else 0)
+        val actions = toolbarActionVisibility(32f + (slots - extraSlots) * 48f, onRotate != null, canToggleFrame)
+        val essentialSlots = (if (onRotate != null) 4 else 3) + (if (canToggleFrame) 1 else 0) + extraSlots
         val compact = slots < essentialSlots
         val oneColumn = slots < 2
         val shape = RoundedCornerShape(GaRadius.chrome)
@@ -2852,6 +2859,14 @@ internal fun NowPlayingTopBar(
                 inspectorDescription = if (fullscreen) "Exit fullscreen" else "Enter fullscreen",
             )
         }
+        val tracksButton: @Composable () -> Unit = {
+            if (onTracks != null) PlayerToolbarAction(
+                onClick = onTracks, glyph = Icons.Rounded.ClosedCaption,
+                description = uiText(language, "Audio and subtitles", "音軌與字幕"),
+                foreground = foregroundColor, videoOverlay = overlay,
+                inspectorId = "FULLSCREEN_TRACKS_BUTTON", inspectorDescription = "Choose audio and subtitle tracks",
+            )
+        }
         val closeButton: @Composable () -> Unit = {
             PlayerToolbarAction(
                 onClick = onClose,
@@ -2942,8 +2957,11 @@ internal fun NowPlayingTopBar(
             }
         } else if (compact) {
             Column(chrome, horizontalAlignment = Alignment.CenterHorizontally) {
-                if (hasSpeed) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Start) { speedButton() }
+                if (!oneColumn && (hasSpeed || onTracks != null))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { speedButton(); tracksButton() }
                 if (oneColumn) {
+                    speedButton()
+                    tracksButton()
                     rotateButton()
                     lockSlot()
                     fullscreenButton()
@@ -2971,6 +2989,7 @@ internal fun NowPlayingTopBar(
             Row(chrome.height(52.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 speedButton()
+                tracksButton()
                 if (actions.floatingLauncher) floatingLauncherButton()
                 if (actions.home) homeButton()
                 if (actions.floatingMode) floatingModeButton()
@@ -3023,6 +3042,7 @@ internal fun VideoSurface(
     sharedVideoView: PlayerView? = null,
     onSharedVideoReleased: () -> Unit = {},
     frameMode: FullscreenFrameMode = FullscreenFrameMode.FIT,
+    hideEmbeddedCaptions: Boolean = false,
 ) {
     val surfaceLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     var surfaceActive by remember(surfaceLifecycle) { mutableStateOf(surfaceLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) }
@@ -3065,12 +3085,14 @@ internal fun VideoSurface(
             // Restore the fullscreen aspect policy on every Compose update.
             val requiredResize = fullscreenResizeMode(frameMode)
             if (view.resizeMode != requiredResize) view.resizeMode = requiredResize
+            view.subtitleView?.visibility = if (hideEmbeddedCaptions) android.view.View.INVISIBLE else android.view.View.VISIBLE
             if (surfaceActive || activity?.isInPictureInPictureMode == true)
                 com.local.listentomusic.ui.components.VideoSurfaceOwner.attach(controller, view,
                     overlay = sharedVideoView != null)
             else if (sharedVideoView == null) com.local.listentomusic.ui.components.VideoSurfaceOwner.detach(view)
         },
         onRelease = { view ->
+            view.subtitleView?.visibility = android.view.View.VISIBLE
             if (sharedVideoView == null) com.local.listentomusic.ui.components.VideoSurfaceOwner.detach(view)
             else onSharedVideoReleased()
         },

@@ -61,6 +61,7 @@ internal fun LibraryTopBar(
                             modifier = Modifier.size(40.dp)
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, markShape),
                             shape = markShape,
+                            baseColor = androidx.compose.ui.res.colorResource(com.local.listentomusic.R.color.ga_brand_canvas),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(

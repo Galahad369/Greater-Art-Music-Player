@@ -1,6 +1,6 @@
 # ISO/IEC 27001:2022 Statement of Applicability — working draft
 
-**NOT APPROVED / NOT COMPLETE.** A final SoA must explicitly assess **all 93 Annex A controls**, select or exclude each with rationale, identify implementation status and retain evidence. This is a *risk-mapped starter*, not a claim that the standard is fulfilled. Use a properly licensed copy of ISO/IEC 27001 for the definitive control wording.
+**NOT APPROVED / NOT COMPLETE.** The [93-item review worksheet](annex-a-review-draft.md) records proposed applicability, evidence gaps and decisions for the owner. This page is a risk-mapped summary. Check the licensed standard, confirm scope and approve decisions before treating either document as an approved SoA.
 
 | Control area / Annex A reference examples | Provisional applicability and rationale | Current evidence / gap |
 |---|---|---|
@@ -15,12 +15,12 @@
 | 8.8 technical vulnerability management | Yes: mobile dependencies and code | CodeQL, dependency checks; manual findings treatment pending |
 | 8.9 configuration management | Yes: Android manifest, Gradle, CI and repos | Version guard / reviewed configuration, change process must be documented |
 | 8.10 information deletion | Yes: user-file deletion and caches | Deletion confirmations exist; test actual behavior and permissions |
-| 8.12 data leakage prevention | Yes: code logs, issue reporting, APK handling | Secret/path scans; historical path issue #24 unresolved |
+| 8.12 data leakage prevention | Yes: code logs, issue reporting, APK handling | Secret/path scans; current-tree and historical signals remain unresolved in #24. R03/R09 |
 | 8.15 / 8.16 logging / monitoring | Yes with privacy minimization | No documented monitoring/retention/access policy |
-| 8.24 use of cryptography | Yes for signed releases and any sensitive store | Signed-release key custody evidence still missing |
-| 8.25–8.29 secure SDLC, application security requirements, secure coding and security tests | Yes | Android CI and CodeQL run; MASVS test evidence incomplete |
-| 8.32 change management | Yes: patches, PRs, tagged release chain | Guard + PR; require reviewed scope and release attestation |
+| 8.24 use of cryptography | Yes for signed releases and any sensitive store | 1.22.57 maintenance APK signature verified; original publisher identity, key custody and app data crypto scope are separate. R02 |
+| 8.25–8.29 secure SDLC, application security requirements, secure coding and security tests | Yes | CI and local static checks provide partial evidence; current device MASVS tests remain pending. R01/R05–R10 |
+| 8.32 change management | Yes: patches, PRs, tagged release chain | Version guard and exact-file receipt; no current production release attestation. R02/R10 |
 
-**Decision log:** All decisions above are proposals, not assigned risk treatment approvals. Controls not listed are **NOT ASSESSED**, not excluded. For the final SoA create a row for every Annex A control, with Applicability (Yes/No), exclusion justification, implementation (planned/partial/operating), owner, linked risk(s), objective evidence and approval date. Do not infer that absent authentication or network functionality automatically eliminates all related organizational obligations.
+**Decision log:** All entries are provisional. No control has an approved exclusion or implementation sign-off. Resolve open worksheet decisions and record applicability, rationale, implementation, evidence, accountable owner and date for each control. An offline Android app does not remove organizational responsibilities for hosting, build or signing.
 
 Related: [risk register](risk-register.md), [audit/evidence](audit-evidence.md), [security hub](../README.md).

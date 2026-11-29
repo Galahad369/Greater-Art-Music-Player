@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
@@ -138,7 +139,7 @@ fun LibraryScreen(
     playHistory: List<PlayHistoryEntry>,
     currentPath: String?,
     contentPadding: PaddingValues,
-    onGrantStorageAccess: () -> Unit,
+    onChooseScopedFolder: () -> Unit,
     onRefresh: () -> Unit,
     onPlayHistoryEnabled: (Boolean) -> Unit,
     onClearPlayHistory: () -> Unit,
@@ -169,9 +170,22 @@ fun LibraryScreen(
     isPlaying: Boolean = false,
     onThumbnailViewport: (String, List<MediaFile>, List<MediaFile>, Boolean) -> Unit = { _, _, _, _ -> },
     onPeekThumbnail: (MediaFile) -> Bitmap? = { null },
-    onChooseScopedFolder: () -> Unit = onGrantStorageAccess,
+    onRequestScopedDelete: ((MediaFile) -> Boolean)? = null,
+    onReadBrowseTags: (Boolean) -> Unit = {},
+    onPlayChoice: (MediaFile, List<MediaFile>?, Long?) -> Unit = { file, _, _ -> onPlay(file) },
 ) {
     val language = preferences.appLanguage
+    var browseOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var resumeChoice by remember(state.query, preferences.activePlaylistId) {
+        mutableStateOf<Triple<MediaFile, List<MediaFile>?, Long>?>(null)
+    }
+    fun chooseTrack(file: MediaFile, group: List<MediaFile>? = null) {
+        if (file.path == currentPath && isPlaying) return
+        val position = if (file.kind == MediaKind.VIDEO && preferences.resumePlayback)
+            preferences.recordingPositions[com.local.listentomusic.model.RecordingResume.key(file.path)] else null
+        if (position != null) resumeChoice = Triple(file, group, position)
+        else if (group != null) onPlayChoice(file, group, null) else onPlay(file)
+    }
     val thumbnailBrush = rememberThumbnailBrush()
     val activePlaylist = preferences.playlists.firstOrNull { it.id == preferences.activePlaylistId }
     val favouritesActive = preferences.activePlaylistId == com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID
@@ -188,6 +202,8 @@ fun LibraryScreen(
     var deleteError by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
+    fun canAskToDelete(file: MediaFile) = file.reference.source is com.local.listentomusic.model.MediaSource.LocalFile ||
+        (onRequestScopedDelete != null && !file.relativePath.isNullOrBlank() && preferences.scopedMediaTreeUri != null)
     // Selection belongs to this result set. A changed filter must not leave a
     // count for hidden files while actions operate only on visible results.
     val selectionResultKey = remember(state.files) { state.files.map { it.path } }
@@ -355,6 +371,9 @@ fun LibraryScreen(
                         ),
                     )
                 }
+                GaIconAction(Icons.Rounded.FolderOpen, uiText(language, "Browse by", "瀏覽方式"),
+                    { browseOpen = true }, enabled = state.files.isNotEmpty(),
+                    tint = MaterialTheme.colorScheme.primary)
             }
             if (activePlaylist != null) {
                 Text(
@@ -372,16 +391,20 @@ fun LibraryScreen(
             }
             when (state.status) {
                 LibraryStatus.NEEDS_PERMISSION -> MessageState(
-                    uiText(language, "Allow local file access", "允許本機檔案存取"),
-                    uiText(language, "Android will open settings. Enable all-files access, then return here.", "Android 將開啟設定。請允許存取所有檔案，然後返回。"),
-                    uiText(language, "Open settings", "開啟設定"),
-                    onGrantStorageAccess,
+                    scopedText(language, "Choose a music folder", "選擇音樂資料夾", "音楽フォルダを選択",
+                        "Musikordner auswählen", "Choisir un dossier de musique", "揀個音樂資料夾"),
+                    scopedText(language, "Give the Library access to the folder you choose.", "授權音樂庫讀取你選擇的資料夾。",
+                        "選択したフォルダの読み取りを許可します。", "Gib der Bibliothek Zugriff auf den gewählten Ordner.",
+                        "Autorisez la bibliothèque à lire le dossier choisi.", "畀歌庫讀取你揀嘅資料夾。"),
+                    scopedChooseFolderLabel(language),
+                    onChooseScopedFolder,
                 )
                 LibraryStatus.SCANNING -> Box(Modifier.fillMaxSize().inspectElement("LIBRARY_LOADING", "Initial local media scan"), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         LiquidMetalSurface(
                             modifier = Modifier.size(92.dp),
                             shape = RoundedCornerShape(26.dp),
+                            baseColor = androidx.compose.ui.res.colorResource(com.local.listentomusic.R.color.ga_brand_canvas),
                             contentAlignment = Alignment.Center,
                         ) {
                             Image(
@@ -406,10 +429,10 @@ fun LibraryScreen(
                 )
                 LibraryStatus.CANNOT_READ -> MessageState(
                     uiText(language, "Folder access was lost", "資料夾存取權已失效"),
-                    state.scopedIssue ?: uiText(language, "Grant file access again, then return to the app.", "請重新授予檔案存取權，然後返回應用程式。"),
+                    state.scopedIssue ?: scopedChooseFolderLabel(language),
                     if (scopedFolderSelected) uiText(language, "Choose folder again", "重新選擇資料夾")
-                    else uiText(language, "Open settings", "開啟設定"),
-                    if (scopedFolderSelected) onChooseScopedFolder else onGrantStorageAccess,
+                    else scopedChooseFolderLabel(language),
+                    onChooseScopedFolder,
                 )
                 LibraryStatus.READY -> if (state.files.isEmpty()) {
                     MessageState(
@@ -497,7 +520,7 @@ fun LibraryScreen(
                                 showFileDetails = preferences.showFileDetails,
                                 language = language,
                                 actionsOpen = openRowActionsPath == item.path,
-                                onPlay = { if (selected.isEmpty()) onPlay(item) else selected = if (item.path in selected) selected - item.path else selected + item.path },
+                                onPlay = { if (selected.isEmpty()) chooseTrack(item) else selected = if (item.path in selected) selected - item.path else selected + item.path },
                                 onToggleActions = {
                                     openRowActionsPath = if (openRowActionsPath == item.path) null else item.path
                                 },
@@ -505,7 +528,7 @@ fun LibraryScreen(
                                     openRowActionsPath = null
                                     songListFile = item
                                 },
-                                onDelete = if (item.reference.source is com.local.listentomusic.model.MediaSource.LocalFile) ({
+                                onDelete = if (canAskToDelete(item)) ({
                                     openRowActionsPath = null
                                     deleteCandidate = item
                                     deleteStep = 1
@@ -520,6 +543,19 @@ fun LibraryScreen(
         }
     }
 
+    if (browseOpen) LibraryBrowseSheet(state.files, language, onReadBrowseTags,
+        onPlay = { file, group -> browseOpen = false; chooseTrack(file, group) },
+        onDismiss = { browseOpen = false })
+    resumeChoice?.let { (file, group, position) ->
+        AlertDialog(onDismissRequest = { resumeChoice = null },
+            title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            confirmButton = { TextButton(onClick = { resumeChoice = null; onPlayChoice(file, group, position) }) {
+                Text(uiText(language, "Continue at", "接續播放於") + " " + formatPlaybackTime(position))
+            } },
+            dismissButton = { TextButton(onClick = { resumeChoice = null; onPlayChoice(file, group, 0L) }) {
+                Text(uiText(language, "Start over", "從頭播放"))
+            } })
+    }
     deletePlaylistCandidate?.let { playlist ->
         AlertDialog(
             onDismissRequest = { deletePlaylistCandidate = null },
@@ -619,9 +655,9 @@ fun LibraryScreen(
                         Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null)
                         Text("  ${uiText(language, "Create playlist", "建立播放清單")}")
                     }
-                    if (file.reference.source is com.local.listentomusic.model.MediaSource.LocalFile) TextButton(
+                    if (canAskToDelete(file)) TextButton(
                         onClick = { songListFile = null; deleteCandidate = file; deleteStep = 1 },
-                        modifier = Modifier.inspectElement("DELETE_FILE_ACTION", "Starts three-step deletion confirmation for ${file.name}"),
+                        modifier = Modifier.inspectElement("DELETE_FILE_ACTION", "Starts confirmation for the selected original"),
                     ) {
                         Icon(Icons.Rounded.Delete, null, tint = MaterialTheme.colorScheme.error)
                         Text("  ${uiText(language, "Delete original file", "刪除原始檔案")}", color = MaterialTheme.colorScheme.error)
@@ -633,6 +669,20 @@ fun LibraryScreen(
         )
     }
     deleteCandidate?.let { file ->
+        if (file.reference.source is com.local.listentomusic.model.MediaSource.ContentUri) {
+            AlertDialog(onDismissRequest = { deleteCandidate = null },
+                title = { Text(uiText(language, "Choose the original file", "選取原始檔案")) },
+                text = { Text(file.relativePath.orEmpty() + "\n\n" + uiText(language,
+                    "Pick this exact file in Android Files. Greater Art will ask before deleting it.",
+                    "請在 Android 檔案管理員選取此檔案。Greater Art 將在刪除前再次確認。")) },
+                dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text(uiText(language, "Cancel", "取消")) } },
+                confirmButton = { TextButton(onClick = {
+                    deleteCandidate = null
+                    if (onRequestScopedDelete?.invoke(file) != true) deleteError = uiText(language,
+                        "File unavailable or in use. Check playback and the selected folder.", "檔案無法使用或正在使用中。請檢查播放狀態和所選資料夾。")
+                }) { Text(uiText(language, "Choose file", "選取檔案")) } })
+            return@let
+        }
         val title = when (deleteStep) {
             1 -> uiText(language, "Delete this file?", "要刪除此檔案嗎？")
             2 -> uiText(language, "This removes the original", "這會刪除原始檔案")

@@ -265,7 +265,7 @@ internal fun copyPcmStereoWindow(blocks: List<NativePcmBlock>, durationFrames: L
     return selected
 }
 
-internal class PcmLane(private val stream: StackPcmStream, private val onWait: () -> Unit) {
+internal class PcmLane(private val stream: StackPcmStream, private val offline: Boolean = false, private val onWait: () -> Unit) {
     private val held = ArrayDeque<NativePcmBlock>()
     private var current: NativePcmBlock? = null
     private var ended = false
@@ -275,7 +275,8 @@ internal class PcmLane(private val stream: StackPcmStream, private val onWait: (
         }
         if (last < 0 || first >= stream.spec.durationFrames) return
         while (!ended && (held.lastOrNull()?.end ?: Long.MIN_VALUE) <= last) {
-            val next = awaitStackPcmBlock(stream.blocks, onWait)
+            // Offline export has no AudioTrack deadline. The decoder retains its own stall check.
+            val next = if (offline) stream.blocks.receiveCatching() else awaitStackPcmBlock(stream.blocks, onWait)
             next.exceptionOrNull()?.let { throw it }
             val block = next.getOrNull()
             if (block == null) ended = true else {
@@ -283,6 +284,13 @@ internal class PcmLane(private val stream: StackPcmStream, private val onWait: (
                 held.addLast(block)
                 // The output rate is >= every lane's rate; a render block plus halo holds only a few chunks.
                 require(held.size <= 6) { "PCM lane memory bound exceeded" }
+            }
+        }
+        if (offline && ended) {
+            // Container timestamps can differ from the decoder tail by an access unit.
+            val tolerance = if (stream.spec.nativeWav) 1L else 2048L
+            check((held.lastOrNull()?.end ?: 0L) + tolerance >= minOf(last, stream.spec.durationFrames - 1)) {
+                "A track ended before the declared audio duration"
             }
         }
     }

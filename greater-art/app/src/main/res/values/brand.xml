@@ -1,0 +1,5 @@
+<resources>
+    <color name="ga_brand_canvas">#080A09</color>
+    <!-- Keep the old resource name without maintaining a second logo drawing. -->
+    <item type="drawable" name="splash_mark">@drawable/ic_launcher_mark_safe</item>
+</resources>

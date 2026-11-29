@@ -31,6 +31,7 @@ public final class FrameAmbientView extends GLSurfaceView implements GLSurfaceVi
     public interface Listener {
         void surfaceReady(Surface surface);
         void failed(String reason);
+        default void firstDraw(Surface surface) {}
     }
 
     public static final class Sample {
@@ -131,6 +132,7 @@ public final class FrameAmbientView extends GLSurfaceView implements GLSurfaceVi
     private long currentTimestamp;
     private long currentPts = C.TIME_UNSET;
     private boolean hasFrame;
+    private boolean reportedFirstDraw;
     private boolean held;
     private volatile float[] stage;
     private volatile float[] video;
@@ -264,6 +266,7 @@ public final class FrameAmbientView extends GLSurfaceView implements GLSurfaceVi
             input = nextInput;
             currentTimestamp = 0;
             hasFrame = false;
+            reportedFirstDraw = false;
             beamsDirty = true;
             currentPts = C.TIME_UNSET;
             available.set(false);
@@ -343,6 +346,11 @@ public final class FrameAmbientView extends GLSurfaceView implements GLSurfaceVi
             if (GLES20.glGetError() != GLES20.GL_NO_ERROR) throw new IllegalStateException("GL draw failed");
             // Publish only after drawing. Android layout can resize before this GL thread.
             drawnViewport = (long) width << 32 | (height & 0xffffffffL);
+            if (!reportedFirstDraw) {
+                reportedFirstDraw = true;
+                Surface drawnInput = input;
+                main.post(() -> { if (!closed && input == drawnInput) listener.firstDraw(drawnInput); });
+            }
             if (fresh) {
                 renderedFrames++;
                 if (paletteRequest != null) {

@@ -80,7 +80,7 @@ class StackInstrumentTest {
         }.toByteArray()
         assertEquals(49, bytes.size)
         assertEquals(value, readStackAlignmentMap(DataInputStream(ByteArrayInputStream(bytes)), bytes.size.toLong()))
-        val previousPolicy = bytes.copyOf().also { it[3] = 8 }
+        val previousPolicy = bytes.copyOf().also { it[3] = 11 }
         try { readStackAlignmentMap(DataInputStream(ByteArrayInputStream(previousPolicy)), previousPolicy.size.toLong()); fail() }
         catch (_: IllegalArgumentException) { }
         for (bad in listOf(value.copy(offsetUs = Double.NaN), value.copy(timeScale = 2.0),

@@ -15,6 +15,16 @@ internal fun additionalUiText(language: AppLanguage, key: String): String? {
 }
 
 internal val additionalTranslations = """
+Browse by|瀏覽方式|分類して探す|Durchsuchen nach|Parcourir par
+Artists|演出者|アーティスト|Interpreten|Artistes
+Albums|專輯|アルバム|Alben|Albums
+Folders|資料夾|フォルダー|Ordner|Dossiers
+Unknown artist|未知演出者|不明なアーティスト|Unbekannter Interpret|Artiste inconnu
+Unknown album|未知專輯|不明なアルバム|Unbekanntes Album|Album inconnu
+Library root|音樂庫根目錄|ライブラリ直下|Hauptordner der Bibliothek|Racine de la bibliothèque
+Continue at|接續播放於|再開位置:|Fortsetzen bei|Reprendre à
+Start over|從頭播放|最初から再生|Von vorn beginnen|Recommencer
+Resume the last file. Videos of 10 minutes or more also remember their own positions.|接續上一個檔案。每段達 10 分鐘的影片也會記住各自的播放位置。|最後のファイルを再開します。10 分以上の動画では個別に再生位置を記憶します。|Die letzte Datei fortsetzen. Für Videos ab 10 Minuten wird auch die jeweilige Position gespeichert.|Reprendre le dernier fichier. Chaque vidéo de 10 minutes ou plus conserve aussi sa position.
 Power saving makes Ambient less vivid. Video quality is unchanged.|省電模式會減弱氛圍燈光效果，但影片畫質不變。|省電力モードではアンビエントの光が控えめになります。動画の画質は変わりません。|Im Energiesparmodus wirkt das Ambient-Licht dezenter. Die Videoqualität bleibt unverändert.|Le mode économie d’énergie atténue l’éclairage ambiant. La qualité vidéo reste inchangée.
 Dismiss power saving notice|關閉省電提示|省電力の通知を閉じる|Energiesparhinweis schließen|Fermer l’avis d’économie d’énergie
 nodes|節點|ノード|Knoten|nœuds

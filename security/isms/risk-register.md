@@ -21,4 +21,16 @@ Scoring proposal: likelihood L and impact I each 1–5; score = L×I. Priority: 
 
 For each risk record: discovery/source, existing controls, impact to confidentiality/integrity/availability, measured likelihood basis, chosen response, due date, owner approval, residual L×I, linked evidence and review date.
 
+## Evidence update — 24 November 2026
+
+| Risks | Evidence and decision still needed |
+|---|---|
+| R01 / R05 | The exact local 1.22.57 maintenance APK still declares All Files Access. The selected-folder path exists, but this run did not prove fresh install, upgrade or revocation on a device without broad access. Retain the compatibility path; cutover needs parity proof and owner approval. |
+| R02 | Static certificate, version and file-integrity checks passed for one maintenance file. The original signer did not match. Confirm production identity, custody and recovery; require independently bound source and device evidence. |
+| R03 | Private decision packet H24-20261124: the unchanged audit found historical matches in 19 paths across 858 commits reachable from six public branch heads and two tags. The current main snapshot also has scanner matches. This does not assess forks, PR-only content, caches, binary contents or every historical filename. Owner decides backup, freeze, coordination and any separate cleanup. |
+| R06 / R08 / R09 | The merged manifest passed the static allowlist. Caller authorization, exact URI receipt, delete confirmation/cancel, imports, app storage and runtime logs remain unverified on the current APK. |
+| R10 / R12 | Local review and verification do not demonstrate an operating management system. Name the reviewer, risk authority and incident owner, then retain actual review and exercise evidence. |
+
+The [assessment](../assessments/masvs-baseline.md) records exact-file evidence and its limits. Do not lower scores or mark risks accepted from this update.
+
 **No risk is currently accepted on behalf of the user.** This table alone does not fulfill ISO assessment or treatment obligations.

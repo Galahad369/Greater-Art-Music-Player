@@ -159,8 +159,7 @@ internal fun DeveloperDiagnostics(
                     }
                     Button(onClick = {
                         context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                            ClipData.newPlainText("Greater Art bug report", completeDeveloperReport(
-                                detailReport, regions, inspector.selectionReport(density.density))))
+                            ClipData.newPlainText("Greater Art bug report", inspector.clipboardReport(detailReport, density.density)))
                     }, modifier = Modifier.weight(1f).fillMaxHeight().sizeIn(minHeight = GaControl.touchTarget)
                         .testTag("DEVELOPER_COPY_REPORT")) {
                         Text(text("Copy bug report"), textAlign = androidx.compose.ui.text.style.TextAlign.Center)

@@ -102,25 +102,6 @@ fun GreaterArtApp(
     LaunchedEffect(playback.errorMessage) {
         playback.errorMessage?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() }
     }
-    fun hasReadGrant(uri: android.net.Uri) = context.contentResolver.persistedUriPermissions.any {
-        it.uri == uri && it.isReadPermission
-    }
-    fun retainReadGrant(uri: android.net.Uri) = retainDocumentReadGrant(
-        { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) },
-        { hasReadGrant(uri) },
-    )
-    fun releaseReadGrant(value: String?, otherReferences: List<String?>): Boolean {
-        if (value == null || value in otherReferences ||
-            settings.localOverrides.values.any { it.coverUri == value }) return true
-        val uri = value.toUri()
-        return releaseDocumentReadGrant(
-            { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) },
-            { hasReadGrant(uri) },
-        )
-    }
-    fun grantFailure() = android.widget.Toast.makeText(context,
-        uiText(settings.appLanguage, "Could not update document access. Please retry.", "無法更新文件存取權限，請重試。"),
-        android.widget.Toast.LENGTH_LONG).show()
     val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { viewModel.backupSettings(it) } }
     val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { viewModel.restoreSettings(it) } }
     var restoreConfirm by rememberSaveable { mutableStateOf(false) }
@@ -128,37 +109,15 @@ fun GreaterArtApp(
     val imageBackgroundPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        val previousUri = settings.customBackgroundImageUri
-        val grantPersisted = retainReadGrant(uri)
-        if (!grantPersisted) { grantFailure(); return@rememberLauncherForActivityResult }
-        viewModel.setCustomBackgroundImage(uri.toString())
-        if (previousUri != uri.toString() && !releaseReadGrant(previousUri,
-                listOf(settings.customBackgroundVideoUri, settings.scopedMediaTreeUri))) grantFailure()
+        uri?.let { viewModel.setWallpaper(video = false, uri = it.toString()) }
     }
     val videoBackgroundPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        val previousUri = settings.customBackgroundVideoUri
-        val grantPersisted = retainReadGrant(uri)
-        if (!grantPersisted) { grantFailure(); return@rememberLauncherForActivityResult }
-        viewModel.setCustomBackgroundVideo(uri.toString())
-        if (previousUri != uri.toString() && !releaseReadGrant(previousUri,
-                listOf(settings.customBackgroundImageUri, settings.scopedMediaTreeUri))) grantFailure()
+        uri?.let { viewModel.setWallpaper(video = true, uri = it.toString()) }
     }
-    val scopedTreePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        val persisted = retainReadGrant(uri)
-        if (persisted) {
-            val prior = settings.scopedMediaTreeUri
-            viewModel.setScopedMediaTree(uri.toString()) {
-                if (prior != uri.toString() && !releaseReadGrant(prior,
-                        listOf(settings.customBackgroundImageUri, settings.customBackgroundVideoUri))) grantFailure()
-            }
-        } else {
-            grantFailure()
-        }
+    val scopedTreePicker = rememberLauncherForActivityResult(ScopedFolderPicker) { result ->
+        result?.let { viewModel.onScopedFolderSelected(it.change, it.reselected) }
     }
     val m3uImporter = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importM3u)
@@ -423,6 +382,7 @@ fun GreaterArtApp(
                                                                                     savedStacks = settings.savedStacks,
                                                                                     onSaveStack = viewModel::saveStack,
                                                                                     onDeleteStack = viewModel::deleteStack,
+                                                                                    onLocateStackFile = viewModel::locateStackFile,
                                                                                     onOpenPlayer = openNowPlayingOverlay,
                                                                                 )
                                                                             } else if (page == 2) {
@@ -453,7 +413,6 @@ fun GreaterArtApp(
                         // Applying it to the whole Library created a permanent dead band.
                         // The list now draws behind the player and keeps only a scroll-end inset.
                         contentPadding = PaddingValues(0.dp),
-                        onGrantStorageAccess = onGrantStorageAccess,
                         onChooseScopedFolder = {
                             val initialDocument = settings.scopedMediaTreeUri?.toUri()?.let { tree ->
                                 // The picker accepts a document or provider root URI, not a bare tree grant.
@@ -478,9 +437,12 @@ fun GreaterArtApp(
                         onRemoveFromPlaylist = viewModel::removeFromActivePlaylist,
                         onDeletePlaylist = viewModel::deletePlaylist,
                         onDeleteFile = viewModel::deleteMediaFile,
+                        onRequestScopedDelete = { file -> ScopedDeleteActivity.start(context, viewModel, file) },
                         onShareMedia = { file ->
-                            AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
-                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案"), android.widget.Toast.LENGTH_LONG).show()
+                            navigationScope.launch {
+                                AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
+                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案"), android.widget.Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                         onShareCurrentList = {
@@ -496,8 +458,10 @@ fun GreaterArtApp(
                             }
                         },
                         onShareSelectedFiles = { files ->
-                            AndroidShare.mediaFiles(context, files, uiText(settings.appLanguage, "Share files", "分享檔案")).onFailure {
-                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share these files", "無法分享這些檔案"), android.widget.Toast.LENGTH_LONG).show()
+                            navigationScope.launch {
+                                AndroidShare.mediaFiles(context, files, uiText(settings.appLanguage, "Share files", "分享檔案")).onFailure {
+                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share these files", "無法分享這些檔案"), android.widget.Toast.LENGTH_LONG).show()
+                                }
                             }
                         },
                         onToggleFavourite = viewModel::toggleFavourite,
@@ -513,6 +477,8 @@ fun GreaterArtApp(
                         onAddSelected = viewModel::addAllToPlaylist,
                         onCreateSelected = viewModel::createSelectionPlaylist,
                         onPlay = viewModel::playLibraryItem,
+                        onPlayChoice = viewModel::playLibraryChoice,
+                        onReadBrowseTags = viewModel::setBrowsingTags,
                     )
                                                                             }
                         }
@@ -563,16 +529,8 @@ fun GreaterArtApp(
                     onChooseBackgroundVideo = {
                         videoBackgroundPicker.launch(arrayOf("video/mp4"))
                     },
-                    onClearBackgroundImage = {
-                        if (releaseReadGrant(settings.customBackgroundImageUri,
-                                listOf(settings.customBackgroundVideoUri, settings.scopedMediaTreeUri)))
-                            viewModel.setCustomBackgroundImage(null) else grantFailure()
-                    },
-                    onClearBackgroundVideo = {
-                        if (releaseReadGrant(settings.customBackgroundVideoUri,
-                                listOf(settings.customBackgroundImageUri, settings.scopedMediaTreeUri)))
-                            viewModel.setCustomBackgroundVideo(null) else grantFailure()
-                    },
+                    onClearBackgroundImage = { viewModel.setWallpaper(video = false, uri = null) },
+                    onClearBackgroundVideo = { viewModel.setWallpaper(video = true, uri = null) },
                     onBackgroundDim = viewModel::setBackgroundDim,
                     onCreatePlaylist = viewModel::createPlaylist,
                     onCreatePlaylistAndSeed = viewModel::createPlaylistAndSeed,
@@ -601,14 +559,10 @@ fun GreaterArtApp(
                     scopedDiscoveredMedia = scopedDiscoveredMedia,
                     onScanScopedDownloads = { viewModel.previewScopedMediaTree(true) },
                     onChooseScopedFolder = { scopedTreePicker.launch(null) },
+                    onLegacyStorageAccess = onGrantStorageAccess,
                     onPreviewScopedFolder = { viewModel.previewScopedMediaTree() },
-                    onClearScopedFolder = {
-                        val prior = settings.scopedMediaTreeUri
-                        viewModel.setScopedMediaTree(null) {
-                            if (!releaseReadGrant(prior,
-                                    listOf(settings.customBackgroundImageUri, settings.customBackgroundVideoUri))) grantFailure()
-                        }
-                    },
+                    onClearScopedFolder = { viewModel.clearScopedMediaTree() },
+                    onRetryDocumentReleases = { viewModel.retryDocumentReleases() },
                     onReplayGainEnabled = viewModel::setReplayGainEnabled,
                     onBluetoothOnlyListening = viewModel::setBluetoothOnlyListening,
                     onBlackDiscMode = viewModel::setBlackDiscMode,
@@ -688,7 +642,7 @@ fun GreaterArtApp(
                         appendLine("screen=${if (screen == Screen.LIBRARY) when (libraryPager.currentPage) { 0 -> "STACK"; 2 -> "NODES"; else -> "LIBRARY" } else screen.name}")
                         appendLine("systemPlayerOverlay=${com.local.listentomusic.ui.components.VideoSurfaceOwner.systemOverlayActive}")
                         appendLine("playerWindowMode=${windowMode ?: "none"} playerWindowService=${windowMode != null} $windowIdentities")
-                        appendLine("media=${playback.currentPath?.let { com.local.listentomusic.model.sourceMediaPath(it).substringAfterLast('.') } ?: "none"} (paths omitted)")
+                        appendLine(com.local.listentomusic.diagnostics.mediaReportFacts(playback, waveformDiagnostics))
                         appendLine("playing=${playback.isPlaying} video=${playback.isVideo}")
                         appendLine("position=${playback.positionMs} duration=${playback.durationMs}")
                         appendLine("playerState=${controller?.playbackState ?: -1} buffered=${controller?.bufferedPosition ?: 0L}")
@@ -705,8 +659,6 @@ fun GreaterArtApp(
                         appendLine("thumbs=memory:${thumbnailStats.memoryHits} disk:${thumbnailStats.diskHits} made:${thumbnailStats.generated} failed:${thumbnailStats.failed} noCoverOrUnsupported:${thumbnailStats.missingArtwork} active:${thumbnailStats.inFlight}")
                         appendLine("thumbQueue=${thumbnailStats.queued} shared=${thumbnailStats.sharedRequests} cancelled=${thumbnailStats.cancelled} rejected=${thumbnailStats.rejected} peak=${thumbnailStats.peakPending} artReuse=${thumbnailStats.artworkReuses}")
                         appendLine("thumbRamKb=${thumbnailStats.memoryKb}/${thumbnailStats.memoryBudgetKb} peak=${thumbnailStats.peakMemoryKb}")
-                        appendLine("waveform=${waveformDiagnostics.status}")
-                        appendLine("waveformError=${waveformDiagnostics.error ?: "none"}")
                         val storageGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
                             Environment.isExternalStorageManager()
                         appendLine("storage=$storageGranted overlay=${Settings.canDrawOverlays(context)}")
@@ -755,7 +707,7 @@ fun GreaterArtApp(
                     onDismiss = { showDuplicates = false }, onChanged = viewModel::rescan)
             }
             editDisplay?.let { file -> DisplayOverrideDialog(file, settings.localOverrides[file.path], settings.appLanguage,
-                viewModel::loadThumbnail, { title, cover -> viewModel.setLocalOverride(file.path, title, cover) }, { editDisplay = null }) }
+                viewModel::loadCoverDialogThumbnail, { title, cover, picked -> viewModel.saveLocalOverride(file.path, title, cover, picked) }, { editDisplay = null }) }
             if (createRule) RulePlaylistDialog(settings.appLanguage, viewModel::createRulePlaylist, { createRule = false })
         }
         }

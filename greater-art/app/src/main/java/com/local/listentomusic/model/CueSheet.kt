@@ -53,7 +53,7 @@ internal fun expandCueSheets(files: List<MediaFile>, sheets: List<File>): List<M
             group.forEachIndexed { index, (entry, file) ->
                 val end = group.getOrNull(index + 1)?.first?.startMs
                 tracks += file.copy(path = "$path#ga-cue=${entry.startMs}:${end ?: ""}", name = entry.title,
-                    sourcePath = file.sourcePath, clipStartMs = entry.startMs, clipEndMs = end,
+                    sourcePath = file.sourcePath, clipStartMs = entry.startMs, clipEndMs = end, trackNumber = index + 1,
                     durationMs = end?.minus(entry.startMs) ?: 0L, artist = entry.artist, album = entry.album)
             }
             replaced += path

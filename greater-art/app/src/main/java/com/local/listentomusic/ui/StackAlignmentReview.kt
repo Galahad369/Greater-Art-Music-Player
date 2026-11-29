@@ -20,13 +20,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.playback.StackAlignmentMethod
 import com.local.listentomusic.playback.StackAlignmentProgress
 import com.local.listentomusic.playback.StackSlot
 import com.local.listentomusic.playback.StackPictureFailure
+import com.local.listentomusic.ui.components.GaDivider
+import com.local.listentomusic.ui.theme.GaControl
+import com.local.listentomusic.ui.theme.GaSpacing
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -70,16 +74,16 @@ internal fun StackAlignmentReview(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
         Column(
-            Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = 24.dp).padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth().fillMaxHeight(0.9f).padding(horizontal = GaSpacing.lg).padding(bottom = GaSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(GaSpacing.sm),
         ) {
-            Text(uiText(language, "Review offsets", "檢視偏移"), style = MaterialTheme.typography.titleLarge)
+            Text(uiText(language, "Review offsets", "檢視偏移"), Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge)
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f).testTag("STACK_ALIGNMENT_REVIEW_LIST"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item(key = "summary") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.padding(bottom = GaSpacing.sm), verticalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
                         Text(
                             if (picture) uiText(language, "Picture timing is frame-limited. Matching images does not verify matching sound.", "畫面對齊的精度受影格限制；影像相同不代表聲音已同步。")
                             else uiText(language, "Sound estimates backing timing. Vocals can affect the result; review before applying.", "聲音分析會估算伴奏時間，但人聲仍可能影響結果；套用前請先檢查。"),
@@ -108,7 +112,7 @@ internal fun StackAlignmentReview(
                         if (alignment.canRetryPictureWider || alignment.canRetryFailedPictureScan) {
                             TextButton(
                                 onClick = onWiderPictureSearch,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("STACK_ALIGNMENT_WIDER"),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = GaControl.touchTarget).testTag("STACK_ALIGNMENT_WIDER"),
                             ) { Text(if (alignment.widePictureSearch) uiText(language, "Retry picture scan", "重試畫面分析")
                                 else uiText(language, "Wider search (±30 s)", "擴大搜尋（±30 秒）")) }
                         }
@@ -117,9 +121,10 @@ internal fun StackAlignmentReview(
                 items(slots.filter { it.file.path in eligible }, key = { it.file.path }) { slot ->
                     val result = reviewed[slot.file.path]
                     val currentMs = (slot.alignmentOffsetUs ?: slot.offsetMs * 1000.0) / 1000.0
+                    GaDivider()
                     Column(
-                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        Modifier.fillMaxWidth().padding(vertical = GaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(GaSpacing.xs),
                     ) {
                         Text(slot.file.name, style = MaterialTheme.typography.titleSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -146,7 +151,9 @@ internal fun StackAlignmentReview(
                         val timing = if (result == null || alignment.applied) signedStackOffsetText(currentMs)
                             else "${signedStackOffsetText(currentMs)} → ${signedStackOffsetText(result.offsetUs / 1000.0)}"
                         Text("$offsetLabel: $timing${if (result != null && !alignment.applied) " ms" else ""}", Modifier.testTag("STACK_ALIGNMENT_TIMING_${slot.file.path}"),
-                            style = MaterialTheme.typography.bodyMedium)
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (result != null && !alignment.applied) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface)
                         if (result != null && (slot.alignmentScale != result.timeScale || alignment.applied && result.timeScale != 1.0)) {
                             val proposedRate = stackReviewRate(result.timeScale)
                             val speed = if (alignment.applied) proposedRate
@@ -157,12 +164,13 @@ internal fun StackAlignmentReview(
                         }
                         TextButton(
                             onClick = { onManualOffset(slot.file.path) },
-                            modifier = Modifier.align(Alignment.End).heightIn(min = 48.dp)
+                            modifier = Modifier.align(Alignment.End).heightIn(min = GaControl.touchTarget)
                                 .testTag("STACK_ALIGNMENT_MANUAL_${slot.file.path}"),
                         ) { Text(uiText(language, "Manual offset", "手動偏移")) }
                     }
                 }
             }
+            GaDivider()
             Text(
                 when {
                     alignment.applied -> uiText(language, "Timing was applied, not verified. Listen and adjust if needed.", "已套用時間調整，但尚未驗證。請聆聽並按需要調整。")
@@ -175,11 +183,11 @@ internal fun StackAlignmentReview(
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = GaControl.touchTarget)) {
                     Text(uiText(language, "Close", "關閉"))
                 }
                 if (alignment.proposal.isNotEmpty()) {
-                    Button(onClick = onApply, modifier = Modifier.heightIn(min = 48.dp).testTag("STACK_ALIGNMENT_APPLY")) {
+                    Button(onClick = onApply, modifier = Modifier.heightIn(min = GaControl.touchTarget).testTag("STACK_ALIGNMENT_APPLY")) {
                         Text(uiText(language, "Apply timing ({count})", "套用時間調整（{count}）")
                             .replace("{count}", alignment.proposal.size.toString()))
                     }

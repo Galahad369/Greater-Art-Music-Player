@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -125,7 +126,7 @@ internal fun <T> ChoiceSetting(title: String, description: String, values: List<
         onDismissRequest = { open = false },
         title = { Text(title) },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp).selectableGroup()) {
                 items(values) { value ->
                     ListItem(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -165,17 +166,19 @@ internal fun SettingsPlaylistRow(playlist: LocalPlaylist, language: AppLanguage,
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = GaSpacing.lg),
             horizontalArrangement = Arrangement.End) {
-            IconButton(onPlay, modifier = Modifier.size(GaControl.touchTarget), enabled = playable) {
-                Icon(Icons.Rounded.PlayArrow, "${uiText(language, "Play", "播放")}: ${playlist.name}")
+            val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
+            IconButton(onPlay, modifier = Modifier.size(GaControl.touchTarget), enabled = playable, colors = actionColors) {
+                Icon(Icons.Rounded.PlayArrow, "${uiText(language, "Play", "播放")}: ${playlist.name}", Modifier.size(GaControl.icon))
             }
-            IconButton(onShare, modifier = Modifier.size(GaControl.touchTarget), enabled = playable) {
-                Icon(Icons.Rounded.Share, "${uiText(language, "Share playlist", "分享播放清單")}: ${playlist.name}")
+            IconButton(onShare, modifier = Modifier.size(GaControl.touchTarget), enabled = playable, colors = actionColors) {
+                Icon(Icons.Rounded.Share, "${uiText(language, "Share playlist", "分享播放清單")}: ${playlist.name}", Modifier.size(GaControl.icon))
             }
-            IconButton(onRename, modifier = Modifier.size(GaControl.touchTarget)) {
-                Icon(Icons.Rounded.Edit, "${uiText(language, "Rename", "重新命名")}: ${playlist.name}")
+            IconButton(onRename, modifier = Modifier.size(GaControl.touchTarget), colors = actionColors) {
+                Icon(Icons.Rounded.Edit, "${uiText(language, "Rename", "重新命名")}: ${playlist.name}", Modifier.size(GaControl.icon))
             }
             IconButton(onDelete, modifier = Modifier.size(GaControl.touchTarget)) {
-                Icon(Icons.Rounded.Delete, "${uiText(language, "Delete", "刪除")}: ${playlist.name}")
+                Icon(Icons.Rounded.Delete, "${uiText(language, "Delete", "刪除")}: ${playlist.name}",
+                    Modifier.size(GaControl.icon), tint = MaterialTheme.colorScheme.error)
             }
         }
         GaDivider(Modifier.padding(horizontal = GaSpacing.lg))

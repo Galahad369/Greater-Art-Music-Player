@@ -1,7 +1,9 @@
 # Stack recording calibration — 11 November 2026
 
-Status: diagnostic evidence only. Production remains Android1.22.21/code342,
-SOURCE_ONLY. No matcher, player, quality, version, signing pin or release changed.
+Status: diagnostic evidence only. The original checkpoint used Android
+1.22.21/code342. The November13 follow-up below uses exact local1.22.27/code348;
+see HANDOFF for current source. No recording diagnostic below changes a matcher,
+player, source quality, signing pin or public release.
 
 ## Important correction
 
@@ -115,8 +117,60 @@ all-files/overlay app-ops are default, no projection remains, and Power saving
 remains unchanged. Solo was explicitly turned off after the primary calibration.
 Previous APKs, app data and the owner's untracked CodeGraph file are preserved.
 
-The strict sound repair still abstains on three companions. Android Quick picture
-still misses45seconds; Wide passes its existing corpus. Actual audible Stack
+At the original checkpoint, sound abstained on three companions and Quick picture
+missed45seconds. The later1.22.26 picture repair passes the frozen six-take
+Quick/Wide dispositions; see `PICTURE_TIMING_1.22.26.md`. Actual audible Stack
 synchronization, full quality/function parity of shared output, physical-phone
 tests and historical-original-signing acceptance remain open. No push, merge,
 publication or production workaround is implied by these diagnostics.
+
+## November13 — exact1.22.27 capture recheck
+
+The existing owned A55 profile and helper4 were reused. Greater Art remained the
+exact optimized1.22.27 APK, SHA-256
+`d29be1d8eb9dfab75f5d1889724e6a386962bd6680ee7a5ddda270a61b88e733`.
+Only the host adapter's expected-APK identity was rebound; original fixtures,
+scorers and2ms/.90-positive/.45-negative timing limits stayed unchanged.
+
+- All four original timing cases pass in this fresh run. Expected0,+37.0068 and
+  -73.0159ms measure-0.0510,+37.0419 and-73.4025ms, respectively. The unrelated
+  case rejects at.1490 correlation. The retained earlier-73ms failure remains
+  evidence; a fresh pass does not erase it or establish recording reliability.
+- The original five-phase gain gate still fails. False absent-band ratios are
+  .002779 and.005607 against the unchanged.001 limit; combined/solo ratios are
+  .747785 and1.096950 against the unchanged5% tolerance.
+- Physically constructing only one tone also produces false absent-band ratios
+  .003290 and.004581. Therefore a nonzero estimate at an absent tone's frequency
+  is not proof that a muted singer remains audible or that another process leaked.
+- A one-variable trial raised the A55's media volume from5/15 to15/15 through
+  the actual Settings SeekBar, then restored5/15. The original gate still fails;
+  absent-band ratios remain.002277/.004464, combined/solo.918739/.817990. The
+  997Hz exclusion assertion also fails at that level. Low output level alone is
+  not a sufficient explanation; no threshold was relaxed to get a pass.
+- The first volume harness stopped before playback because the shell command
+  returned success without changing the level; its separate preservation-code
+  error is retained too. Neither is an application failure or capture acceptance.
+  The later trial verifies the real slider and exact restored index. Do not trust
+  a successful command exit without state readback.
+- Private complex-demodulation diagnostics pass their known shared/differential
+  phase controls. In the old failed-73ms capture, about14.6% of energy lies
+  outside both intended80Hz carrier bands, versus about.94% in the fresh passing
+  case. Differential phase residuals are similar, about.102ms. This weakens a
+  pure shared-clock-warp explanation but does not identify the faulty component.
+  No PCM repair, altered scorer or new qualification gate was adopted.
+
+Private evidence under `App/output/stack-backing-repair-20261113/`:
+`capture-logger-01/a55-full-timing-native27-01/`,
+`capture-logger-01/a55-full-gain-native27-01/`,
+`capture-logger-01/a55-full-absence-native27-01/`,
+`volume-headroom-native27-01/` (harness failure),
+`volume-headroom-native27-02/`, `capture-phase-diagnostic-01/` and
+`capture-phase-native27-01/`. Driver bindings, raw WAVs and packet metadata are
+retained. The exact APK/helper/profile hashes and both default app-ops are
+unchanged; test recording permission remains denied. No microphone, desktop
+mix, unrelated-process capture, app install, model adoption or push occurred.
+
+This closes neither the gain qualification nor the six-real-song mixed-output
+gate. Do not substitute player positions, the passing timing subset or a
+high-resolution math test for that missing evidence. The existing shared-output
+prototype remains disabled and has its retained192kHz underrun/parity gates.

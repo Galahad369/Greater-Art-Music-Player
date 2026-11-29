@@ -9,7 +9,6 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.viewModels
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.collectAsState
@@ -29,6 +28,7 @@ import com.local.listentomusic.BuildConfig
 import com.local.listentomusic.data.FloatingWindowMode
 import com.local.listentomusic.data.usesAndroidPip
 import com.local.listentomusic.ui.NowPlayingScreen
+import com.local.listentomusic.ui.FullscreenTrackHost
 import com.local.listentomusic.ui.DeveloperDiagnostics
 import com.local.listentomusic.ui.DeveloperSummary
 import com.local.listentomusic.ui.UiInspectorHost
@@ -44,16 +44,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** A real Activity is required to rotate video; a system overlay cannot request orientation. */
 class FullscreenVideoActivity : ComponentActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    private lateinit var presentationLease: SharedPlaybackResource.Lease<MainViewModel>
+    private val viewModel: MainViewModel get() = presentationLease.value
     private var returnDestination = "EXPANDED"
     private var returnDispatched = false
     private var handoffCompletionJob: Job? = null
     private var pipVisible by mutableStateOf(false)
     private var pipTransitionRequested = false
+    private var captionPickerVisible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        viewModel.useSessionPresentationOnly()
+        presentationLease = PlayerPresentationModel.acquire(application)
         if (intent.getBooleanExtra(EXTRA_START_PIP, false)) returnDestination = "DETACHED"
         // Fullscreen is a separate Activity; its own window must stay awake.
         // This applies to paused playback and is released when fullscreen closes.
@@ -78,6 +80,8 @@ class FullscreenVideoActivity : ComponentActivity() {
             val developerVisible = settings.developerMode && !pipVisible
             MediaAdaptiveTheme(settings, playback.currentPath, artwork) {
                 UiInspectorHost(enabled = developerVisible, state = inspector, language = settings.appLanguage) {
+                FullscreenTrackHost(controller, playback.currentPath, settings.appLanguage,
+                    onPicking = { captionPickerVisible = it }) {
                 NowPlayingScreen(
                     floatingWindowMode = settings.floatingWindowMode,
                     onFloatingWindowModeChange = { viewModel.cycleFloatingWindowMode() },
@@ -133,6 +137,7 @@ class FullscreenVideoActivity : ComponentActivity() {
                     onFullscreenChanged = { if (!it) finishTo("EXPANDED") },
                     onToolbarBoundsChanged = { toolbarBottom = it.bottom },
                 )
+                }
                 if (developerVisible) {
                     val engine by PlaybackDiagnostics.report.collectAsState()
                     val failure by com.local.listentomusic.diagnostics.CrashReports.latest.collectAsState()
@@ -186,8 +191,8 @@ class FullscreenVideoActivity : ComponentActivity() {
         completeFullscreenHandoff()
         if (intent.getBooleanExtra(EXTRA_START_PIP, false)) {
             intent.removeExtra(EXTRA_START_PIP)
-            // A fresh presentation-only ViewModel connects asynchronously. Entering
-            // from the first onResume can see no media and silently lose the request.
+            // A direct PiP launch can precede connection. Wait for the live session
+            // rather than treating initial empty state as a failed PiP request.
             lifecycleScope.launch {
                 val ready = withTimeoutOrNull(8_000L) {
                     viewModel.playback.first { it.isVideo }
@@ -234,7 +239,7 @@ class FullscreenVideoActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (pipTransitionRequested || isInPictureInPictureMode) return
+        if (captionPickerVisible || pipTransitionRequested || isInPictureInPictureMode) return
         val settings = viewModel.settings.value
         if (settings.autoPictureInPicture && settings.floatingWindowMode.usesAndroidPip() &&
             viewModel.playback.value.isVideo && viewModel.playback.value.isPlaying) {
@@ -250,6 +255,7 @@ class FullscreenVideoActivity : ComponentActivity() {
         // recreation is the only case where ownership should intentionally survive.
         if (!isChangingConfigurations) dispatchReturn()
         super.onDestroy()
+        presentationLease.close()
     }
 
     private fun enforceImmersiveSystemBars() {

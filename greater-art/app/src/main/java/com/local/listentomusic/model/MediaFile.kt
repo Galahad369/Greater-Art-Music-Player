@@ -25,6 +25,9 @@ data class MediaFile(
     val coverUri: String = "",
     /** Original path relative to the discovered root, not an opaque provider document ID. */
     val relativePath: String? = null,
+    val discNumber: Int? = null,
+    val trackNumber: Int? = null,
+    val albumArtist: String = "",
 ) {
     /** Shared by row RAM probes and the scheduler; copy() creates a fresh identity. */
     internal val thumbnailRequestId: String by lazy(LazyThreadSafetyMode.PUBLICATION) {

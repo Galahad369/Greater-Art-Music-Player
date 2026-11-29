@@ -66,6 +66,7 @@ internal class FrameAmbientPlayerView(context: Context, attrs: AttributeSet) : P
     private var panX = 0f
     private var panY = 0f
     var onFailure: () -> Unit = {}
+    var onInputReady: () -> Unit = {}
     val renderer = FrameAmbientView(context, object : FrameAmbientView.Listener {
         override fun surfaceReady(surface: Surface) {
             val previous = input
@@ -74,10 +75,17 @@ internal class FrameAmbientPlayerView(context: Context, attrs: AttributeSet) : P
                 if (previous != null) current.clearVideoSurface(previous)
                 attachInput(current, surface)
             }
+            onInputReady()
         }
 
         override fun failed(reason: String) { onFailure() }
+
+        override fun firstDraw(surface: Surface) {
+            if (input === surface) VideoSurfaceOwner.fullscreenCompositedFrame(this@FrameAmbientPlayerView)
+        }
     })
+
+    val inputReady: Boolean get() = input?.isValid == true
 
     init {
         setBackgroundColor(Color.TRANSPARENT)
@@ -139,17 +147,21 @@ internal class FrameAmbientPlayerView(context: Context, attrs: AttributeSet) : P
 @OptIn(UnstableApi::class)
 @Composable
 internal fun hasFrameAmbientTrack(player: Player?, mediaId: String?): Boolean {
-    var allowed by remember(player, mediaId) { mutableStateOf(false) }
+    fun currentTrackSupportsAmbient(): Boolean =
+        player != null && mediaId != null &&
+            player.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE) &&
+            player.currentMediaItem?.mediaId == mediaId &&
+            player.currentTracks.groups.any { group ->
+                group.type == C.TRACK_TYPE_VIDEO && (0 until group.length).any {
+                    group.isTrackSelected(it) && FrameAmbientFormatPolicy.accepts(group.getTrackFormat(it))
+                }
+            }
+
+    // Do not mount a native view only to replace it when the effect starts.
+    var allowed by remember(player, mediaId) { mutableStateOf(currentTrackSupportsAmbient()) }
     DisposableEffect(player, mediaId) {
         fun update() {
-            allowed = player?.let { current ->
-                current.isCommandAvailable(Player.COMMAND_SET_VIDEO_SURFACE) &&
-                    current.currentMediaItem?.mediaId == mediaId && mediaId != null &&
-                    current.currentTracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.any { group ->
-                        (0 until group.length).any { group.isTrackSelected(it) &&
-                            FrameAmbientFormatPolicy.accepts(group.getTrackFormat(it)) }
-                    }
-            } ?: false
+            allowed = currentTrackSupportsAmbient()
         }
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
@@ -185,7 +197,8 @@ internal fun FrameAmbientPresentation(
         val view = target ?: return@LaunchedEffect
         if (resumed) {
             delay(3_000)
-            if (player.isPlaying && view.player === player && view.renderer.renderedFrames() == 0) failure()
+            if (player.isPlaying && view.renderer.renderedFrames() == 0 &&
+                (!view.inputReady || view.player === player)) failure()
         }
     }
     AndroidView(
@@ -199,10 +212,16 @@ internal fun FrameAmbientPresentation(
         },
         update = { view ->
             view.placeVideo(stage, intensity, crop, zoom, panX, panY)
-            if (resumed) VideoSurfaceOwner.attach(player, view, overlay)
+            fun attachIfReady() {
+                if (resumed && (overlay || view.inputReady)) VideoSurfaceOwner.attach(player, view, overlay)
+            }
+            // Until the EGL input exists, leave the playing surface attached.
+            view.onInputReady = ::attachIfReady
+            if (resumed) attachIfReady()
             else VideoSurfaceOwner.detach(view)
         },
         onRelease = { view ->
+            view.onInputReady = {}
             VideoSurfaceOwner.detach(view)
             view.renderer.close()
             if (target === view) target = null

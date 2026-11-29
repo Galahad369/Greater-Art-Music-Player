@@ -16,7 +16,17 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.50 (code 371)**
+Current source: **1.22.71 (code 392)**
+Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
+
+Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
+`95a1f696` and `76aa719a`. This focused runtime change does not import
+the draft's independent test or CI changes.
+
+Allowed consumed transition: **1.22.50 (code 371) -> 1.22.54 (code 375)**
+
+Draft PR #247 already consumed 1.22.51–1.22.53. This change does not change,
+merge or reuse those CI and component-test commits.
 Allowed consumed transition: **1.22.44 (code 365) -> 1.22.46 (code 367)**
 
 A published draft PR #245 commit a4e2be41 declared1.22.45/code366 in
@@ -539,3 +549,24 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.48 (code 369): avoid ordinary audio/Stack slider regression from review47's fullscreen contrast plate wrapper. A transparent outer track in non-overlay mode preserves exactly one existing34%-alpha inactive track draw; only fullscreen opts into the 12dp backed track. Add an ordinary rendered-slider pixel regression and accept both compositing capture alpha models for supported dark-plate screenshots without accepting transparency. No compositor, source quality, theme selection, buttons, Stack, Nodes, desktop, permissions or signed APK changes. SOURCE_ONLY, exact current CI/device acceptance still pending. See docs/FULLSCREEN_AMBIENT_PARITY_1.22.48.md.
 - 1.22.49 (code 370): fix PR #246's Android instrumentation compilation by importing the Compose touch-injection `click` extension. Keep the coordinates, physical gesture assertion and production behavior unchanged. SOURCE_ONLY; preserve the failed 1.22.48 CI run and require runtime fullscreen/Ambient checks separately.
 - 1.22.50 (code 371): combine PR #246's fullscreen Ambient, protected pull lane and contrast work with the local 1.22.48 icon-only playlist filter and Now Playing fixes. Transfer the reviewed behavior and tests without grafting the conflicting local 1.22.45–48 version history. Keep the old APKs and exact source identities distinct. SOURCE_ONLY; optimized identity and A55 checks do not replace original-public signing.
+- 1.22.51 (code 372): consumed in draft PR #247, commit 1fb1630; hosted emulator component-test workflow.
+- 1.22.52 (code 373): consumed in draft PR #247, commit 5dc6dc9; hosted runner invocation.
+- 1.22.53 (code 374): consumed in draft PR #247, commit 6661e8c; component test fixtures and failure reporting.
+- 1.22.54 (code 375): Expanded and fullscreen share live playback UI state; fullscreen SDR uses an already-known track format and waits for a submitted composited frame before dropping the old picture. Same player, native HDR and Battery Saver paths. SOURCE_ONLY until the optimized APK and exact-device timing checks pass.
+- 1.22.55 (code 376): consumed in draft PR #247, commit `95a1f696`; hosted Library dock test setup and compilation repair.
+- 1.22.56 (code 377): consumed in draft PR #247, commit `76aa719a`; Library dock focus and visibility diagnostics.
+- 1.22.57 (code 378): the expanded Floating Player button returns to the existing Library dock when Library is visible. Outside Library, keep the selected floating behavior. No layout, decoder, video quality or permission change. SOURCE_ONLY.
+- 1.22.58 (code 379): the fresh Library opens the Android folder picker instead of requesting broad storage access. Keep optional compatibility access in Settings. No manifest permission cutover or verified release. SOURCE_ONLY.
+- 1.22.59 (code 380): keep names, document references, provider messages and unrecognized container text out of diagnostic Copy actions while retaining local inspector details, element geometry and engineering counters. Does not change playback, codecs used, storage grants or release signing. SOURCE_ONLY.
+- 1.22.60 (code 381): audit common Linux, macOS and Windows home paths in working files, read literal Git filenames, and keep finding filenames and matched text out of public CI messages. Changes repository tooling, not existing Git history, Android permissions or playback. SOURCE_ONLY.
+- 1.22.61 (code 382): explicit Library folder revoke and Settings reset verify release of owned Android read grants before forgetting them, retain failed entries for retry, and preserve surviving cover and wallpaper references. No permission cutover or release claim. SOURCE_ONLY.
+- 1.22.62 (code 383): preview a new cover with temporary access only. Save the selected owner before releasing obsolete grants; journal only exact candidate and replaced URIs privately, preserve shared references and retry unfinished releases. Explicitly reselecting a document can recover a lost grant. SOURCE_ONLY.
+- 1.22.63 (code 384): omit private display titles from outgoing media share labels and determine a selected-folder item's content type from its source, not its local nickname. Leave the requested item URIs and read-only flags intact. SOURCE_ONLY.
+- 1.22.64 (code 385): apply selected-folder exclusions in the Settings preview as well as the Library; discard a populated or in-flight preview when exclusions change. SOURCE_ONLY.
+- 1.22.65 (code 386): Library can ask the user to reselect one scoped document and confirm permanent deletion without taking a persistent write grant. SOURCE_ONLY; verify normal picker, provider operation, cancellation and grant expiry on a test device.
+- 1.22.66 (code 387): cold restore and trusted media browsing require current Library access. Do not restore a sibling or excluded file, fall back from a selected tree to Download, or erase a saved position just because access was lost. SOURCE_ONLY.
+- 1.22.67 (code 388): Library and Settings select folders through a short-lived private activity. Save only read access there; do not forward the tree grant to the player. SOURCE_ONLY. Check effective sibling write access after return, not just persisted flags.
+- 1.22.68 (code 389): Use the approved larger-wave B02 mark on Android, unify the Library-family navigation, Settings controls and Stack alignment review, and compare all measured native-lag rivals before accepting a sound offset. Recompute cached automatic sound maps; preserve manual values, picture alignment, and playback quality. SOURCE_ONLY in the public release ledger.
+- 1.22.69 (code 390): Locate individual missing saved Stack files, open one local media URI from Files, browse Library by artist/album/folder, continue individual long videos, export a Stack to WAV, and choose fullscreen audio or subtitles. SOURCE_ONLY in the public release ledger.
+- 1.22.70 (code 391): Require explicit review before the safe-sync helper merges a PR; pin the reviewed head SHA, check current required CI, and add a read-only repository doctor plus offline integration tests. No playback or media-quality changes. SOURCE_ONLY; no 1.22.70 APK was built or verified in this commit.
+- 1.22.71 (code 392): Read hidden working-file metadata literally so PowerShell can audit Git's dotfiles on Linux. Keep unreadable files as failures and report only an opaque path ID and exception type. Preserve synthetic checks for redacted findings and APK entry scanning. Consolidate workspace documentation without app behavior changes. SOURCE_ONLY; no APK was built or replaced.

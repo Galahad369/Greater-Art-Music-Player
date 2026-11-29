@@ -117,6 +117,31 @@ class SafeSyncTest(unittest.TestCase):
     def test_no_unique_work_is_not_cleanup(self):
         self.assertFalse(sync.deletion_only_cleanup(self.root))
 
+    def test_explicit_merge_pins_reviewed_sha_and_never_auto_merges(self):
+        sha = "a" * 40
+        args = sync.merge_args("https://github.com/x/pull/1", sha)
+        self.assertIn("--match-head-commit", args)
+        self.assertIn(sha, args)
+        self.assertNotIn("--auto", args)
+        self.assertEqual(args[-1], sha)
+
+    def test_explicit_merge_rejects_non_full_sha(self):
+        for bad in ("abc", "z" * 40, "a" * 39, "A" * 40):
+            with self.assertRaises(RuntimeError):
+                sync.merge_args("url", bad)
+
+    def test_apply_source_never_invokes_auto_merge(self):
+        text = Path(sync.__file__).read_text(encoding="utf-8")
+        self.assertNotIn('"--auto"', text)
+        self.assertIn("READY FOR REVIEW", text)
+
+    def test_repo_doctor_has_no_write_or_merge_verbs(self):
+        doctor = Path(sync.__file__).with_name("repo-doctor.py")
+        text = doctor.read_text(encoding="utf-8")
+        for forbidden in ("--apply", "--merge-approved", "git(root, \"push\"", "git(root, \"switch\"", "pr\", \"merge"):
+            self.assertNotIn(forbidden, text)
+        self.assertIn("Read-only", text)
+
 
 if __name__ == "__main__":
     unittest.main()

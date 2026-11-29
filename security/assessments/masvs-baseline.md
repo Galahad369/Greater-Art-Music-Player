@@ -1,6 +1,6 @@
 # Greater Art — OWASP MASVS assessment plan (Android)
 
-**Not assessed yet.** This sheet is a security testing plan, not an OWASP certification, accreditation or pass. OWASP does **not** issue official MASVS certificates. Assess actual built APK(s), source, Android versions and documented app features using the [MASVS](https://mas.owasp.org/MASVS/) controls and [MASTG](https://mas.owasp.org/MASTG/) testing instructions.
+**Full assessment not run.** This sheet records a testing plan and narrow evidence, not an OWASP certification, accreditation or overall pass. OWASP does **not** issue official MASVS certificates. Assess actual built APK(s), source, Android versions and documented app features using the [MASVS](https://mas.owasp.org/MASVS/) controls and [MASTG](https://mas.owasp.org/MASTG/) testing instructions.
 
 ## What is MASVS?
 
@@ -20,6 +20,20 @@ Date; reviewer; exact app source SHA/version, APK SHA-256 and signing cert, phys
 | AUTH | Determine applicability | App has no user account, but cross-process MediaSession and provider authorization still matter; justify any N/A at control level | NOT ASSESSED |
 | NETWORK | Determine applicability | Confirm no outbound permission, endpoint or unexpected networking in actual APK/dependencies; assess only real communications | NOT ASSESSED |
 | RESILIENCE | Risk-based | Debuggable flags, production signing, tamper/debug settings and realistic threat model for a local media app | NOT RUN |
+
+## Static maintenance APK check — 24 November 2026
+
+- APK: `com.local.listentomusic`, **1.22.57 / code 378**, 5,620,696 bytes, SHA-256 `8642e39cc074fbac823421e92723aef353ffa8019d052805c8b26d37b1a48d41`. The receipt records local source context `e21c9b007fd2c3c9e15a13f65d18bb3380bc65bd`; it is not independent build provenance.
+- The maintenance certificate and 16 KiB ZIP alignment passed. Checking the same bytes against the original sideload certificate failed with the expected signer mismatch. No production signing or device result is implied.
+- Device: none available. Fixture: frozen maintenance APK bytes. Evidence: private `apk-1.22.57-static.json`, retained separately from the repository. Local verification and small fixture audits are not an independent security assessment.
+
+| Control / risk | Result for this file | Still unverified |
+|---|---|---|
+| [PLATFORM-1](https://mas.owasp.org/MASVS/controls/MASVS-PLATFORM-1/) / R05, R06, R08 | Static subset passed: four exported components matched the expected type and permission policy. | Cross-app MediaSession connection and browse authorization, exact receiving-app URI permission, denial, revoke, delete/cancel and app links/imports. |
+| [PRIVACY-1](https://mas.owasp.org/MASVS/controls/MASVS-PRIVACY-1/) / R01, R09 | Offline manifest subset passed: no `INTERNET`. Least-privilege cutover not met: `MANAGE_EXTERNAL_STORAGE` remains declared. | Runtime grant scope, cache/backup/log minimization, support-data handling. No conclusion on NETWORK controls from manifest alone. |
+| Release segregation / R02, R10 | Static subset passed: non-debuggable and not test-only; package, maintenance signer and ZIP layout verified. | Independent source binding, original publisher identity, production key custody and exact-device acceptance. APK signing is supporting release evidence, not a MASVS-CRYPTO pass. |
+| STORAGE, CODE, CRYPTO / R05, R07, R09 | Partial inventory only: the retained Android Gradle Plugin report lists 138 Maven coordinates. The signed maintenance APK retains all 308 build payload entries unchanged. | Cross-app device storage, benign malformed import/restore handling, a candidate-specific advisory assessment and applicability/evidence for app data cryptography. No complete SBOM, advisory or source attestation claim. |
+| [CODE-4](https://mas.owasp.org/MASVS/controls/MASVS-CODE-4/) / R05, R08, R09 | Partial host result, private receipt GA-INPUT-20261124: 10 saved-Stack/path-list checks and 8 M3U parser/resolver checks passed on the retained 1.22.57 pre-R8 classes with synthetic fixtures. The reversed restore assertion failed as intended. | Exact-APK Android import/restore entry points, DataStore restore atomicity, provider grants, error UI and broader untrusted inputs. These host checks did not execute the packaged APK or complete CODE-4. |
 
 ## Practical test sequence
 

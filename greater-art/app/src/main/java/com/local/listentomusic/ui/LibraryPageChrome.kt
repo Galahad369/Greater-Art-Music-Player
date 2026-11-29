@@ -2,6 +2,8 @@ package com.local.listentomusic.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -13,13 +15,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.ui.components.GaTonalIconAction
 import com.local.listentomusic.ui.theme.GaControl
 import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.gaChromeColor
-import kotlin.math.abs
 
 /**
  * Persistent navigation for the Library family. The pager is the source of truth:
@@ -53,22 +55,23 @@ internal fun LibraryFamilyNavigationBar(
             .inspectElement("LIBRARY_FAMILY_NAV", "Persistent Stack, All songs, Nodes navigation"),
         color = gaChromeColor(),
     ) {
-        Column {
+        Column(Modifier.fillMaxWidth().padding(horizontal = GaSpacing.sm)) {
             Row(
-                Modifier.fillMaxWidth().height(52.dp).padding(horizontal = GaSpacing.sm),
+                Modifier.fillMaxWidth().height(52.dp).selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 destinations.forEachIndexed { index, destination ->
-                    val selected = abs(position - index) < .5f
-                    IconButton(
-                        onClick = { onPage(index) },
+                    val selected = index == currentPage
+                    Box(
                         modifier = Modifier.weight(1f).height(GaControl.touchTarget)
+                            .selectable(selected = selected, role = Role.Tab, onClick = { onPage(index) })
                             .inspectElement("LIBRARY_FAMILY_NAV_$index", "Open ${destination.label}"),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = destination.icon,
                             contentDescription = destination.label,
-                            tint = if (selected) MaterialTheme.colorScheme.onBackground
+                            tint = if (selected) MaterialTheme.colorScheme.secondary
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(if (selected) 26.dp else 24.dp),
                         )

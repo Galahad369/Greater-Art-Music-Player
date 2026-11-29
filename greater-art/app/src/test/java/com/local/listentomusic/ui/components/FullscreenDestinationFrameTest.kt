@@ -20,6 +20,14 @@ class FullscreenDestinationFrameTest {
             SurfaceLease(owner = "NOW_PLAYING", generation = 6, firstFrame = false)))
     }
 
+    @Test fun theOldPictureStaysUntilAmbientActuallyDraws() {
+        val decoded = SurfaceLease(owner = "NOW_PLAYING", generation = 6, firstFrame = true)
+        assertFalse(fullscreenDestinationHasFrame(5, decoded, compositorDrawn = false))
+        assertTrue(fullscreenDestinationHasFrame(5, decoded, compositorDrawn = true))
+        assertFalse(fullscreenDestinationHasFrame(6, decoded, compositorDrawn = true))
+        assertFalse(fullscreenDestinationHasFrame(5, decoded.copy(firstFrame = false), compositorDrawn = true))
+    }
+
     @Test fun onlyTheNewFullscreenFrameCompletesEntry() {
         assertTrue(fullscreenDestinationHasFrame(5,
             SurfaceLease(owner = "NOW_PLAYING", generation = 6, firstFrame = true)))

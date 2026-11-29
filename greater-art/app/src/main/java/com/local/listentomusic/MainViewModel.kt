@@ -4,8 +4,6 @@ import android.app.Application
 import android.content.ComponentName
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
-import android.os.Build
-import android.os.Environment
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +17,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.local.listentomusic.data.AppPreferences
+import com.local.listentomusic.data.DocumentChange
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.data.ScanResult
 import com.local.listentomusic.data.ThumbnailRepository
@@ -45,6 +44,10 @@ import com.local.listentomusic.playback.playbackRequested
 import com.local.listentomusic.playback.togglePlayback
 import kotlinx.coroutines.Job
 import com.local.listentomusic.data.openMedia
+import com.local.listentomusic.data.deleteDocumentIdentity
+import com.local.listentomusic.data.exactDeleteLeaf
+import com.local.listentomusic.data.migrateLegacyMediaKey
+import com.local.listentomusic.data.storageVolumeRoots
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -151,15 +154,11 @@ data class PlaybackUiState(
     }
 }
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private var presentationOnly = false
-    /** A floating presentation reads the session queue; it must not rescan Download. */
-    fun useSessionPresentationOnly() {
-        presentationOnly = true
-        scanJob?.cancel()
-        waveformWarmupJob?.cancel()
-        waveformAheadJob?.cancel()
-    }
+class MainViewModel internal constructor(
+    application: Application,
+    private val presentationOnly: Boolean,
+) : AndroidViewModel(application) {
+    constructor(application: Application) : this(application, presentationOnly = false)
     private val preferences = AppPreferences(application)
     private val thumbnailRepository = com.local.listentomusic.data.MediaCaches.thumbnails(application)
     private val waveformRepository = com.local.listentomusic.data.MediaCaches.waveforms(application)
@@ -251,7 +250,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         private var waveformAheadJob: Job? = null
     private var durationProbePath: String? = null
     private val probedDurations = mutableMapOf<String, Long>()
-    private data class PendingPlay(val file: MediaFile, val keepActive: Boolean, val revision: Long)
+    private data class PendingPlay(val file: MediaFile, val keepActive: Boolean, val revision: Long, val singleFile: Boolean,
+        val selectedQueue: List<MediaFile>?, val startMs: Long?)
     private var pendingPlay: PendingPlay? = null
     private var normalQueueRequest: Job? = null
     private var expandRestoredQueue = false
@@ -308,19 +308,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _controller.value?.let(::publishPlayback)
             }
         }
-        viewModelScope.launch { preferences.playHistory.collect { _playHistory.value = it } }
+        if (!presentationOnly) viewModelScope.launch { preferences.playHistory.collect { _playHistory.value = it } }
         viewModelScope.launch {
             preferences.values.collect {
                 val firstPreferences = !preferencesLoaded
                 preferencesLoaded = true
+                if (firstPreferences && !presentationOnly && it.hasPendingDocumentRelease) retryDocumentReleases()
                 val searchChanged = userPreferences.extendedSearch != it.extendedSearch
-                val storageChanged = userPreferences.scopedMediaTreeUri != it.scopedMediaTreeUri
+                val storageChanged = _settings.value.scopedMediaTreeUri != it.scopedMediaTreeUri ||
+                    _settings.value.excludedFolders != it.excludedFolders
                 val libraryChanged = userPreferences.sortMode != it.sortMode || userPreferences.customOrder != it.customOrder ||
                     userPreferences.playlists != it.playlists || userPreferences.activePlaylistId != it.activePlaylistId ||
                     userPreferences.localOverrides != it.localOverrides ||
                     userPreferences.favouritePaths != it.favouritePaths || searchChanged
                 userPreferences = it
                 _settings.value = it
+                if (storageChanged) invalidateScopedPreview(it.scopedMediaTreeUri)
                 if (!it.showAbRepeat) com.local.listentomusic.playback.PracticeLoop.clear()
                 _controller.value?.let(::publishPlayback)
                 if (!presentationOnly) {
@@ -337,7 +340,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         connectController()
         // Also runs on service reconnection, not only on a new media-item event.
-        waveformWarmupJob = viewModelScope.launch {
+        if (!presentationOnly) waveformWarmupJob = viewModelScope.launch {
             combine(
                 _queue,
                 _library.map { it.files }.distinctUntilChanged(),
@@ -384,10 +387,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
             if (_library.value.files.isEmpty()) _library.value = _library.value.copy(status = LibraryStatus.SCANNING)
             val tree = userPreferences.scopedMediaTreeUri
-            val discovered = if (tree != null) com.local.listentomusic.data.ScopedMediaDiscovery(
-                com.local.listentomusic.data.AndroidScopedDiscoveryAccess(getApplication<Application>().contentResolver))
-                .scan(listOf(tree), includeMediaStore = false,
-                    excludedFolders = userPreferences.excludedFolders.toSet()) else null
+            val discovered = tree?.let { scanSelectedFolder(it, userPreferences.excludedFolders.toSet()) }
             if (discovered != null) {
                 scopedPreviewStatus.value = com.local.listentomusic.ui.scopedResultText(
                     userPreferences.appLanguage, discovered.records.size, discovered.inspected) +
@@ -398,6 +398,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val issues = discovered?.issues.orEmpty().map { it.problem }.distinct()
             val unavailable = issues.any { it != com.local.listentomusic.data.DiscoveryProblem.LIMIT_REACHED } &&
                 discovered?.records.isNullOrEmpty()
+            if (unavailable) {
+                scopedPreviewJob?.cancel()
+                scopedDiscoveredMedia.value = emptyList()
+            }
             val scopedIssue = issues.takeIf { it.isNotEmpty() }?.joinToString(" ") {
                 com.local.listentomusic.ui.scopedProblemText(userPreferences.appLanguage, it)
             }
@@ -492,37 +496,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun playLibraryItem(file: MediaFile) = requestPlay(file, keepActive = true)
 
+    fun playLibraryChoice(file: MediaFile, queue: List<MediaFile>?, startMs: Long?) =
+        requestPlay(file, keepActive = true, selectedQueue = queue, startMs = startMs)
+
     fun play(file: MediaFile) = requestPlay(file, keepActive = false)
 
     private fun isPlayingSelection(player: Player, file: MediaFile) =
         isActiveListSelection(file.path, player.currentMediaItem?.mediaId, playbackRequested(player))
 
-    private fun requestPlay(file: MediaFile, keepActive: Boolean) {
+    fun openSharedMedia(uri: android.net.Uri, type: String?) {
+        val revision = QueueStartOrder.advance()
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                com.local.listentomusic.data.readSingleMedia(getApplication(), uri, type)
+            }
+            if (!QueueStartOrder.isCurrent(revision)) return@launch
+            if (file == null) showActionError("Cannot read this media file.", "無法讀取此媒體檔案。")
+            else requestPlay(file, keepActive = false, singleFile = true, reservedRevision = revision)
+        }
+    }
+
+    private fun requestPlay(file: MediaFile, keepActive: Boolean, singleFile: Boolean = false, reservedRevision: Long? = null,
+        selectedQueue: List<MediaFile>? = null, startMs: Long? = null) {
         clearDisconnectedController()
         val player = _controller.value
         if (keepActive && player != null && isPlayingSelection(player, file)) return
-        val revision = QueueStartOrder.advance()
+        val revision = reservedRevision ?: QueueStartOrder.advance()
         if (player == null) {
             // A tap can arrive while the MediaSession connection is still starting.
             // Keep it instead of silently dropping the user's request.
-            pendingPlay = PendingPlay(file, keepActive, revision)
+            pendingPlay = PendingPlay(file, keepActive, revision, singleFile, selectedQueue, startMs)
             if (controllerLease == null) connectController()
             return
         }
-        playNow(player, file, revision)
+        playNow(player, file, revision, singleFile, selectedQueue, startMs)
     }
 
-    private fun playNow(player: Player, file: MediaFile, revision: Long) {
-        val queue = com.local.listentomusic.model.browsingQueue(file, orderedFiles, scannedFiles)
+    private fun playNow(player: Player, file: MediaFile, revision: Long, singleFile: Boolean,
+        selectedQueue: List<MediaFile>?, startMs: Long?) {
+        val queue = if (singleFile) listOf(file) else selectedQueue ?: com.local.listentomusic.model.browsingQueue(file, orderedFiles, scannedFiles)
         val index = queue.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
-        val resumeAt = if (userPreferences.resumePlayback && file.path == userPreferences.lastPath) {
+        val resumeAt = startMs ?: if (!singleFile && userPreferences.resumePlayback && file.path == userPreferences.lastPath) {
             userPreferences.lastPositionMs
         } else 0L
-        startNormalQueue(player, queue, index, resumeAt, revision)
+        startNormalQueue(player, queue, index, resumeAt, revision, clearRecordingOnStart = startMs == 0L)
     }
 
     /** Every normal queue replacement exits Stack first and shares one startup path. */
-    private fun startNormalQueue(player: Player, queue: List<MediaFile>, index: Int, positionMs: Long, revision: Long) {
+    private fun startNormalQueue(player: Player, queue: List<MediaFile>, index: Int, positionMs: Long, revision: Long,
+        clearRecordingOnStart: Boolean = false) {
         val selected = queue.getOrNull(index) ?: return
         normalQueueRequest?.cancel()
         val stackRevision = com.local.listentomusic.playback.StackPlayback.transportRevision
@@ -544,6 +566,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             player.setMediaItems(queue.map(MediaFile::toMediaItem), index, positionMs.coerceAtLeast(0L))
             player.playWhenReady = true
             player.prepare()
+            if (clearRecordingOnStart) {
+                try { preferences.rememberRecordingPosition(selected.path, 0L) }
+                catch (e: java.io.IOException) { android.util.Log.w("GreaterArt", "Could not clear recording position", e) }
+            }
         }
     }
 
@@ -555,6 +581,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun peekThumbnail(file: MediaFile): Bitmap? = thumbnailRepository.peekMemory(file)
     suspend fun loadThumbnail(file: MediaFile): Bitmap? = thumbnailRepository.load(file)
+    internal suspend fun loadCoverDialogThumbnail(file: MediaFile): Bitmap? =
+        if (file.coverUri.isBlank()) loadThumbnail(file) else thumbnailRepository.previewArtwork(file.coverUri)
 
     fun thumbnailViewport(holder: String, visible: List<MediaFile>, adjacent: List<MediaFile>, scrolling: Boolean) =
         thumbnailRepository.setViewport(holder, visible, adjacent, scrolling)
@@ -695,13 +723,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         updatePreference { preferences.setAdaptiveMotion(value) }
         fun setBackgroundScaleMode(value: BackgroundScaleMode) =
             updatePreference { preferences.setBackgroundScaleMode(value) }
-        fun setCustomBackgroundImage(uri: String?) = updatePreference {
-        preferences.setCustomBackgroundImageUri(uri)
-        if (uri != null) preferences.setBackgroundMode(AppBackgroundMode.CUSTOM_IMAGE)
-    }
-    fun setCustomBackgroundVideo(uri: String?) = updatePreference {
-        preferences.setCustomBackgroundVideoUri(uri)
-        if (uri != null) preferences.setBackgroundMode(AppBackgroundMode.CUSTOM_VIDEO)
+    fun setWallpaper(video: Boolean, uri: String?) = viewModelScope.launch {
+        documentChange { preferences.selectWallpaper(video, uri) }
     }
     fun setBackgroundDim(value: Float) = updatePreference { preferences.setBackgroundDim(value) }
     fun setSeekOffset(value: Long) = updatePreference { preferences.setSeekOffsetMs(value) }
@@ -712,8 +735,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowSleepControl(value: Boolean) = updatePreference { preferences.setShowSleepControl(value) }
     fun setShowAbRepeat(value: Boolean) = updatePreference { preferences.setShowAbRepeat(value) }
     fun setExtendedSearch(value: Boolean) = updatePreference { preferences.setExtendedSearch(value) }
-    fun setLocalOverride(path: String, title: String, cover: String) = updatePreference {
-        preferences.setLocalOverride(path, com.local.listentomusic.model.LocalOverride(title.trim().take(300), cover))
+    internal suspend fun saveLocalOverride(path: String, title: String, cover: String, picked: Boolean) = documentChange {
+        preferences.saveLocalOverride(path, com.local.listentomusic.model.LocalOverride(title.trim().take(300), cover), picked)
     }
     fun createRulePlaylist(name: String, rule: com.local.listentomusic.model.PlaylistRule) = updatePreference {
         if (name.isNotBlank()) preferences.setActivePlaylist(preferences.createRulePlaylist(name.take(60), rule))
@@ -727,14 +750,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         undoJob?.cancel(); undoAction = action; undoMessage.value = message
         undoJob = viewModelScope.launch { delay(8_000); undoAction = null; undoMessage.value = null }
     }
+    private var browsingTags = false
+    fun setBrowsingTags(enabled: Boolean) {
+        if (browsingTags == enabled) return
+        browsingTags = enabled
+        if (!userPreferences.extendedSearch) refreshMetadata()
+    }
     private fun refreshMetadata() {
         metadataJob?.cancel()
-        if (!userPreferences.extendedSearch) { indexStatus.value = "Basic filenames"; return }
+        if (!userPreferences.extendedSearch && !browsingTags) { indexStatus.value = "Basic filenames"; return }
         val snapshot = scannedFiles
         metadataJob = viewModelScope.launch {
             indexStatus.value = "Indexing ${snapshot.size} files (cached tags reused)"
             delay(800)
-            metadataIndex.enrich(snapshot) { batch -> withContext(Dispatchers.Main) {
+            metadataIndex.enrich(snapshot, includeLyrics = userPreferences.extendedSearch) { batch -> withContext(Dispatchers.Main) {
                 scannedFiles = batch; applySortingAndFilter()
             } }
             indexStatus.value = "Search index ready: ${snapshot.size} files"
@@ -747,41 +776,71 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleFavourite(path: String) = updatePreference { preferences.toggleFavourite(path) }
     fun clearPlayHistory() = updatePreference { preferences.clearPlayHistory() }
     fun setJokeAdsEnabled(value: Boolean) = updatePreference { preferences.setJokeAdsEnabled(value) }
-    fun setScopedMediaTree(uri: String?, onSaved: () -> Unit = {}) = viewModelScope.launch {
-        val sameSelection = uri == userPreferences.scopedMediaTreeUri
-        try {
-            preferences.setScopedMediaTreeUri(uri)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: java.io.IOException) {
-            showActionError("Could not save the folder selection. Try again.", "無法儲存所選資料夾。請重試。")
-            return@launch
+    private suspend fun documentChange(action: suspend () -> DocumentChange): Boolean {
+        val result = try { action() }
+            catch (_: java.io.IOException) { DocumentChange.NOT_SAVED }
+            catch (_: SecurityException) { DocumentChange.NOT_SAVED }
+            catch (_: org.json.JSONException) { DocumentChange.NOT_SAVED }
+        when (result) {
+            DocumentChange.NOT_SAVED -> showActionError("Could not save the document access change. Please retry.",
+                "無法儲存文件存取權限變更。請重試。")
+            DocumentChange.SAVED_WITH_PENDING_RELEASE -> showActionError("Selection saved. Retry the old access removal in Settings → Folders.",
+                "已儲存所選項目。請至設定 → 資料夾重試移除舊權限。")
+            DocumentChange.SAVED -> Unit
         }
+        return result != DocumentChange.NOT_SAVED
+    }
+
+    fun retryDocumentReleases() = viewModelScope.launch {
+        val done = try { preferences.retryDocumentReleases() } catch (_: java.io.IOException) { false }
+        if (!done) showActionError("Some document access could not be removed. Retry in Settings → Folders.",
+            "部分文件存取權限無法移除。請至設定 → 資料夾重試。")
+    }
+
+    fun clearScopedMediaTree() = viewModelScope.launch {
+        documentChange { if (preferences.revokeScopedMediaTree()) DocumentChange.SAVED else DocumentChange.NOT_SAVED }
+    }
+
+    internal fun onScopedFolderSelected(change: DocumentChange, reselected: Boolean) = viewModelScope.launch {
+        if (!documentChange { change }) return@launch
+        // A recovered grant can have the exact same URI, so DataStore may not emit.
+        if (reselected) {
+            invalidateScopedPreview(userPreferences.scopedMediaTreeUri)
+            rescan()
+        }
+    }
+    private fun invalidateScopedPreview(uri: String?) {
         scopedPreviewJob?.cancel()
         scopedDiscoveredMedia.value = emptyList()
         scopedPreviewStatus.value = if (uri == null) "No scoped folder selected." else
             "Folder selected. Preview it to verify the persisted grant."
-        onSaved()
-        // A recovered grant can have the exact same URI, so DataStore may not emit.
-        if (sameSelection) rescan()
     }
+    // Library and Settings must walk the same selected tree and skip the same subdirectories.
+    private suspend fun scanSelectedFolder(tree: String, exclusions: Set<String>) =
+        com.local.listentomusic.data.ScopedMediaDiscovery(
+            com.local.listentomusic.data.AndroidScopedDiscoveryAccess(getApplication<Application>().contentResolver))
+            .scan(listOf(tree), includeMediaStore = false, excludedFolders = exclusions)
+
     fun previewScopedMediaTree(includeMediaStore: Boolean = false) {
         val value = settings.value.scopedMediaTreeUri
+        val exclusions = settings.value.excludedFolders.toSet()
         if (value.isNullOrBlank() && !includeMediaStore) {
             scopedPreviewStatus.value = "Select a folder first."
             return
         }
         scopedPreviewJob?.cancel()
         scopedDiscoveredMedia.value = emptyList()
-        scopedPreviewJob = viewModelScope.launch(Dispatchers.IO) {
+        scopedPreviewJob = viewModelScope.launch {
             val language = settings.value.appLanguage
             scopedPreviewStatus.value = com.local.listentomusic.ui.scopedScanningText(language)
             val context = getApplication<Application>()
             scopedPreviewStatus.value = try {
-                val result = com.local.listentomusic.data.ScopedMediaDiscovery(
-                    com.local.listentomusic.data.AndroidScopedDiscoveryAccess(context.contentResolver))
-                    .scan(if (includeMediaStore) emptyList() else listOfNotNull(value), includeMediaStore)
-                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val result = withContext(Dispatchers.IO) {
+                    if (!includeMediaStore) scanSelectedFolder(requireNotNull(value), exclusions)
+                    else com.local.listentomusic.data.ScopedMediaDiscovery(
+                        com.local.listentomusic.data.AndroidScopedDiscoveryAccess(context.contentResolver))
+                        .scan(emptyList(), includeMediaStore = true)
+                }
                 scopedDiscoveredMedia.value = result.records.map { it.media }
                 com.local.listentomusic.ui.scopedResultText(language, result.records.size, result.inspected) +
                     result.issues.map { it.problem }.distinct().joinToString(" ", prefix = if (result.issues.isEmpty()) "" else " ") {
@@ -797,14 +856,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun setFolderExcluded(folder: String, excluded: Boolean) = updatePreference {
-        val next = userPreferences.excludedFolders.toMutableSet().apply {
-            if (excluded) add(folder) else remove(folder)
-        }
-        preferences.setExcludedFolders(next.toList())
-        userPreferences = preferences.current()
-        scanJob?.cancel()
-        scanJob = null
-        rescan()
+        preferences.setFolderExcluded(folder, excluded)
     }
     fun setActivePlaylist(id: String?) = updatePreference { preferences.setActivePlaylist(id) }
 
@@ -1015,6 +1067,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    suspend fun locateStackFile(id: String, oldPath: String, uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) {
+        val app = getApplication<Application>()
+        val replacement = com.local.listentomusic.data.readSingleMedia(app, uri) ?: return@withContext false
+        val legacy = com.local.listentomusic.data.legacyPathForStableKey(replacement.path, com.local.listentomusic.data.storageVolumeRoots(app))
+        val known = stackFiles.value.firstOrNull { it.path == replacement.path || it.path == legacy }
+            ?.takeIf { com.local.listentomusic.data.mediaReadable(app, it) }
+        val key = known?.path ?: replacement.path
+        val resolver = app.contentResolver
+        var acquired = false
+        var saved = false
+        try {
+            if (known == null && resolver.persistedUriPermissions.none { it.uri == uri && it.isReadPermission }) {
+                resolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                acquired = true
+            }
+            saved = preferences.replaceStackFile(id, oldPath, key)
+            saved
+        } catch (_: SecurityException) { false }
+          catch (_: java.io.IOException) { false }
+        finally {
+            if (acquired && !saved) runCatching { resolver.releasePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+    }
+
     fun deleteStack(id: String) {
         viewModelScope.launch {
             val old = preferences.current().savedStacks.firstOrNull { it.id == id } ?: return@launch
@@ -1040,7 +1116,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetAppSettings() {
         viewModelScope.launch {
-            preferences.resetAppSettings()
+            val complete = try { preferences.resetAppSettings() } catch (_: java.io.IOException) { false }
+            if (!complete) {
+                showActionError("Settings reset is incomplete. Retry Reset to finish removing document access.",
+                    "設定尚未完全重設。請再次重設以完成移除文件存取權限。")
+                return@launch
+            }
             _controller.value?.let {
                 it.playbackParameters = PlaybackParameters(1f)
                 it.repeatMode = Player.REPEAT_MODE_ONE
@@ -1139,7 +1220,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     pendingPlay = null
                     if (QueueStartOrder.isCurrent(requested.revision) &&
                         (!requested.keepActive || !isPlayingSelection(mediaController, requested.file))) {
-                        playNow(mediaController, requested.file, requested.revision)
+                        playNow(mediaController, requested.file, requested.revision, requested.singleFile, requested.selectedQueue, requested.startMs)
                     }
                 }
             }.onFailure {
@@ -1332,6 +1413,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Authorize from the raw scan, not a playlist alias, recents entry or editable title. Main thread only. */
+    internal fun scopedDeleteCandidate(tree: Uri, id: String, source: String): MediaFile? {
+        if (viewModelScope.coroutineContext[kotlinx.coroutines.Job]?.isActive != true || normalQueueRequest?.isActive == true ||
+            settings.value.scopedMediaTreeUri != tree.toString() || !exactDeleteLeaf(tree, id, source)) return null
+        val file = scannedFiles.firstOrNull { it.path == id && it.sourcePath == source && !it.relativePath.isNullOrBlank() }
+            ?: return null
+        if (_library.value.files.none { it.path == id && it.sourcePath == source }) return null
+        val relative = requireNotNull(file.relativePath).lowercase(Locale.ROOT)
+        if (settings.value.excludedFolders.any { folder ->
+            val excluded = folder.replace('\\', '/').trim('/').lowercase(Locale.ROOT)
+            excluded.isNotBlank() && relative.startsWith("$excluded/")
+        }) return null
+        val target = deleteDocumentIdentity(id) ?: return null
+        val active = com.local.listentomusic.playback.ScopedDeletePlayback.currentItems?.invoke() ?: return null
+        val volumes by lazy { storageVolumeRoots(getApplication<Application>()) }
+        val sources = active + listOfNotNull(pendingPlay?.file?.sourcePath)
+        for (value in sources) {
+            val ref = deleteDocumentIdentity(value) ?: migrateLegacyMediaKey(value, volumes)?.let(::deleteDocumentIdentity)
+            // Two distinct providers can expose the same file. Do not guess that their IDs differ.
+            if (ref == null || ref.authority != target.authority || ref == target) return null
+        }
+        return file
+    }
+
+    internal fun scopedDocumentDeleted(id: String) {
+        val target = deleteDocumentIdentity(id) ?: return
+        val volumes by lazy { storageVolumeRoots(getApplication<Application>()) }
+        fun matches(value: String) = target == (deleteDocumentIdentity(value)
+            ?: migrateLegacyMediaKey(value, volumes)?.let(::deleteDocumentIdentity))
+        com.local.listentomusic.playback.ScopedDeletePlayback.removeQueueCopies?.invoke(::matches)
+        scannedFiles = scannedFiles.filterNot { matches(it.path) }
+        orderedFiles = orderedFiles.filterNot { matches(it.path) }
+        _queue.value = _queue.value.filterNot { matches(it.path) }
+        graph.value = null
+        invalidateScopedPreview(userPreferences.scopedMediaTreeUri)
+        applySortingAndFilter()
+        scanJob?.cancel()
+        scanJob = null
+        rescan()
+    }
+
     /** Deletes one physical media file only. The caller owns the explicit confirmation UI. */
     suspend fun deleteMediaFile(file: MediaFile): String? {
         if (file.reference.source is com.local.listentomusic.model.MediaSource.ContentUri)
@@ -1394,17 +1516,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _controller.value?.let(::publishPlayback)
     }
 
-    private fun hasStorageAccess(): Boolean {
-        val context = getApplication<Application>()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(
-                context,
-                android.Manifest.permission.READ_EXTERNAL_STORAGE,
-            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        }
-    }
+    private fun hasStorageAccess(): Boolean = com.local.listentomusic.data.hasLegacyLibraryAccess(getApplication())
 
     private fun updatePreference(block: suspend () -> Unit) {
         viewModelScope.launch { block() }

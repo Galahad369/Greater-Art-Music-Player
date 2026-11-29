@@ -6,12 +6,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
+import com.local.listentomusic.PlaybackUiState
+import com.local.listentomusic.data.WaveformDiagnostics
+import com.local.listentomusic.data.WaveformStatus
+import com.local.listentomusic.diagnostics.mediaReportFacts
+import com.local.listentomusic.model.MediaKind
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -37,10 +44,21 @@ class DeveloperDiagnosticsTest {
         compose.onNodeWithText("Developer").assertDoesNotExist()
     }
 
-    private fun show(warning: Boolean = false) {
+    private fun show(warning: Boolean = false, selected: Boolean = false, privateDetails: Boolean = false) {
+        val canary = "SYNTHETIC_PRIVATE_PLAYLIST"
+        val inspector = UiInspectorState().apply {
+            update("fixture", "NODES_CANVAS", canary, Rect(0f, 0f, 100f, 100f))
+            if (selected) pick(Offset(20f, 30f))
+        }
+        val technical = if (privateDetails) detail + "\n" + mediaReportFacts(
+            PlaybackUiState(currentPath = "content://fixture/SYNTHETIC_REF", title = "SYNTHETIC_TITLE",
+                mediaKind = MediaKind.AUDIO),
+            WaveformDiagnostics(WaveformStatus.FAILED, "SYNTHETIC_FILENAME", "SYNTHETIC_PROVIDER_ERROR"),
+        ) else detail
         compose.setContent { MaterialTheme {
             DeveloperDiagnostics(listOf("App: test", "Screen: NODES", "Paused · Audio", "Warnings: None"),
-                detail, listOf("NODES_CANVAS · 100×100px"), warning, remember { UiInspectorState() }, {})
+                technical, listOf(if (privateDetails) "NODES_CANVAS · 100×100px · $canary" else "NODES_CANVAS · 100×100px"),
+                warning, inspector, {})
         } }
         compose.onNodeWithText(if (warning) "DEV!" else "DEV").performClick()
     }
@@ -62,13 +80,26 @@ class DeveloperDiagnosticsTest {
     }
 
     @Test fun copyDoesNotTruncateToTheSummary() {
-        show()
+        show(privateDetails = true)
         compose.onNodeWithText("Copy bug report").performClick()
         compose.runOnIdle {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val clip = context.getSystemService(ClipboardManager::class.java).primaryClip
-            assertEquals(completeDeveloperReport(detail, listOf("NODES_CANVAS · 100×100px")),
+            assertEquals("$detail\nmedia=audio\nwaveform=FAILED\nwaveformError=present\nACTIVE REGIONS\n- NODES_CANVAS · 100×100px\n",
                 clip?.getItemAt(0)?.text.toString())
+        }
+    }
+
+    @Test fun selectedRegionExportsGeometryButNotPrivateDetail() {
+        show(selected = true, privateDetails = true)
+        compose.onNodeWithText("Copy bug report").performClick()
+        compose.runOnIdle {
+            val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)
+            val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+            assertTrue(copied.contains("SELECTED ELEMENT\nNODES_CANVAS\nboundsPx=0,0 → 100,100"))
+            assertTrue(copied.contains("touchPx=20,30"))
+            assertTrue(copied.endsWith("ACTIVE REGIONS\n- NODES_CANVAS · 100×100px\n"))
+            assertFalse(copied.contains("SYNTHETIC_"))
         }
     }
 

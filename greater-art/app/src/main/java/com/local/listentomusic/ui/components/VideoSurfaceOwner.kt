@@ -3,6 +3,7 @@ package com.local.listentomusic.ui.components
 import android.os.SystemClock
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
+import com.local.listentomusic.ambient.FrameAmbientPlayerView
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,7 @@ object VideoSurfaceOwner {
     private var pip = false
     private var fullscreenActivity = false
     private var fullscreenSourceGeneration = 0L
+    private var fullscreenCompositedGeneration = -1L
     private val fullscreenReady = MutableStateFlow(false)
     internal val fullscreenFrameReady = fullscreenReady.asStateFlow()
     private var currentVideoBackground = false
@@ -77,6 +79,7 @@ object VideoSurfaceOwner {
     fun setFullscreenActivityVisible(value: Boolean) {
         if (fullscreenActivity == value) return
         if (value) fullscreenSourceGeneration = state.value.generation
+        fullscreenCompositedGeneration = -1L
         fullscreenActivity = value
         fullscreenReady.value = false
         com.local.listentomusic.playback.PlayerWindowVisibility.expanded(expandedOverlayActive)
@@ -220,10 +223,23 @@ object VideoSurfaceOwner {
         val match = surface != null
         val frame = state.value.frame(eventMs, match)
         state.value = frame
-        if (fullscreenActivity && fullscreenDestinationHasFrame(fullscreenSourceGeneration, frame)) {
+        updateFullscreenReadiness()
+        log("firstFrame output=${System.identityHashCode(output)} attribution=renderer-time accepted=${match && eventMs >= state.value.sinceMs}", active.get())
+    }
+    internal fun fullscreenCompositedFrame(view: FrameAmbientPlayerView) {
+        val lease = state.value
+        if (!fullscreenActivity || active.get() !== view || lease.owner != "NOW_PLAYING") return
+        fullscreenCompositedGeneration = lease.generation
+        updateFullscreenReadiness()
+    }
+
+    private fun updateFullscreenReadiness() {
+        val lease = state.value
+        if (fullscreenActivity && fullscreenDestinationHasFrame(fullscreenSourceGeneration, lease,
+                compositorDrawn = active.get() !is FrameAmbientPlayerView ||
+                    fullscreenCompositedGeneration == lease.generation)) {
             fullscreenReady.value = true
         }
-        log("firstFrame output=${System.identityHashCode(output)} attribution=renderer-time accepted=${match && eventMs >= state.value.sinceMs}", active.get())
     }
     fun describe(): String = state.value.let {
         "owner=${it.owner} expected=$expectedOwner generation=${it.generation} view=${it.view} player=${it.player} activeFirstFrame=${it.firstFrame} mediaFirstFrame=${it.mediaFirstFrame}\n" +

@@ -56,8 +56,9 @@ internal fun shouldShowPlayerWindow(
 }
 
 /** A source/stale frame cannot commit the destination's visual handoff. */
-internal fun fullscreenDestinationHasFrame(sourceGeneration: Long, lease: SurfaceLease): Boolean =
-    lease.owner == "NOW_PLAYING" && lease.generation > sourceGeneration && lease.firstFrame
+internal fun fullscreenDestinationHasFrame(sourceGeneration: Long, lease: SurfaceLease,
+    compositorDrawn: Boolean = true): Boolean =
+    lease.owner == "NOW_PLAYING" && lease.generation > sourceGeneration && lease.firstFrame && compositorDrawn
 
 /** Platform-independent ownership state. Calls are serialized on main. */
 internal data class SurfaceLease(
