@@ -26,6 +26,7 @@ The following fields are for the original public release, not the newer source o
 
 ## Next verification
 
+- **Stack picture Quick:** The [overnight picture-alignment goal](docs/STACK_PICTURE_OVERNIGHT_GOAL.md) resumes the six-second cut/fade experiment on generated media. It defines frame accuracy, timing, playback, and landing checks. It is a test plan, not a change to the app or a verified result.
 - **Stack:** Read the [experiment notebook](docs/STACK_ALIGNMENT_LAB_NOTEBOOK.md) and the [capture diagnosis](docs/STACK_PCM_CAPTURE_DIAGNOSIS_2026-11-13.md) before repeating a method. Align the backing music, not the vocals. Preserve original negative controls, timing tolerances, and manual offsets. Keep sound and picture separate. Six-take audible output on the exact A55 build is not accepted yet. Keep the shared-output experiment off until it passes quality and function parity.
 - **Playback surfaces:** Check [physical A55 playback and transitions](https://github.com/Galahad369/Greater-Art-Music-Player/issues/147) on the exact APK. Preserve native HDR, Battery Saver behavior, and Fit/Crop without stretch. Median timings or emulator screenshots cannot establish phone HDR or exclude every black frame.
 - **Privacy:** Keep private audit receipts outside Git. Follow [the storage migration](docs/STORAGE_MIGRATION.md) and [security plans](../security/README.md). File access, release signing, and old-history remediation are separate checks; passing one does not clear the others.
