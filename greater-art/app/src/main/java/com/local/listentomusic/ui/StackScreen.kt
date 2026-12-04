@@ -541,7 +541,7 @@ fun StackScreen(
             slots = displayed,
             alignment = alignment,
             onDismiss = { reviewOffsets = false },
-            onApply = { StackAlignmentController.apply(); reviewOffsets = false },
+            onApply = { optedIn -> StackAlignmentController.apply(alignment, optedIn); reviewOffsets = false },
             onManualOffset = { path ->
                 reviewOffsets = false
                 offsetPath = path

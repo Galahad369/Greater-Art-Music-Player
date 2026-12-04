@@ -53,10 +53,12 @@ internal fun stackPictureCompanionWindows(
     }
 }
 
-internal data class StackPictureFrame(val timeUs: Long, val pixels: FloatArray, val edges: Long)
+internal data class StackPictureFrame(val timeUs: Long, val pixels: FloatArray, val edges: Long,
+    val previousNativeUs: Long? = null)
 
 /** Retain shape, not brightness. Flat and near-black frames are not evidence. */
-internal fun stackPictureFrame(timeUs: Long, luma: FloatArray): StackPictureFrame? {
+@JvmOverloads
+internal fun stackPictureFrame(timeUs: Long, luma: FloatArray, previousNativeUs: Long? = null): StackPictureFrame? {
     val mean = luma.average().toFloat()
     val centered = FloatArray(luma.size) { luma[it] - mean }
     val energy = centered.sumOf { (it * it).toDouble() }
@@ -68,7 +70,7 @@ internal fun stackPictureFrame(timeUs: Long, luma: FloatArray): StackPictureFram
         val i = y * 2 * STACK_PICTURE_GRID + x * 2
         if (luma[i] > luma[i + 1]) edges = edges or (1L shl (y * 8 + x))
     }
-    return StackPictureFrame(timeUs, centered, edges)
+    return StackPictureFrame(timeUs, centered, edges, previousNativeUs)
 }
 
 internal class StackPictureReference(val anchors: List<Anchor>, val totals: IntArray) {
@@ -272,13 +274,13 @@ internal fun estimateStackPictureOffset(
         timeScale = 1.0, offsetUs = offset.toDouble())
 }
 
-private fun pictureSimilarity(a: StackPictureFrame, b: StackPictureFrame): Float {
+internal fun pictureSimilarity(a: StackPictureFrame, b: StackPictureFrame): Float {
     var dot = 0f
     for (i in a.pixels.indices) dot += a.pixels[i] * b.pixels[i]
     return dot
 }
 
-private fun lowerPictureBound(frames: List<StackPictureFrame>, timeUs: Long): Int {
+internal fun lowerPictureBound(frames: List<StackPictureFrame>, timeUs: Long): Int {
     var left = 0
     var right = frames.size
     while (left < right) {
