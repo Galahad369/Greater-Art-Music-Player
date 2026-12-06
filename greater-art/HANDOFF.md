@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **1.22.73 / code 394 — SOURCE_ONLY.** A companion's audio and visible Fit tile use separate players. Alignment Apply in 1.22.72 could move the audio by 100 ms but leave the tile at its old time; the ordinary background corrector ignores drift below 1.5 s. Explicit Apply now moves an attached selected tile to its mapped time even if the saved mapping already matches. Tile readiness does not hold the audio gate. Do not lower the periodic threshold to fix a missed user command. Device rendering, source-frame comparisons, and host transport tests are separate checks; the exact 1.22.72 APK remains intact. Local evidence belongs under `output/runs/2026-12-06-a55-picture-apply/` in the App workspace.
+
 - **1.22.72 / code 393 — SOURCE_ONLY.** Stack picture Review distinguishes supported offsets, optional approximate timing, and no match. Approximate choices start unchecked and apply only to the currently reviewed scan. Keep sound separate. The matcher checks both sides of scene cuts in three windows and uses actual adjacent source timestamps. Matched images at different frame rates do not prove equal display timing, or aligned backing sound. Do not package private media or expected answers. Exact-build A55 Quick → Review → Apply and an app-only post-gain mix are separate acceptance checks; do not claim either from host tests.
   - The release-compiled matcher reproduced the frozen six-input picture key in both input orders and with two timestamp rounding rules. The former implementation failed the unchanged default-Apply check. All 657 JVM checks passed. These are host results; the Android smoke test and mixed-output check are still open.
 

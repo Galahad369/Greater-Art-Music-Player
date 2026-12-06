@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.72 (code 393)**
+Current source: **1.22.73 (code 394)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -571,3 +571,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.70 (code 391): Require explicit review before the safe-sync helper merges a PR; pin the reviewed head SHA, check current required CI, and add a read-only repository doctor plus offline integration tests. No playback or media-quality changes. SOURCE_ONLY; no 1.22.70 APK was built or verified in this commit.
 - 1.22.71 (code 392): Read hidden working-file metadata literally so PowerShell can audit Git's dotfiles on Linux. Keep unreadable files as failures and report only an opaque path ID and exception type. Preserve synthetic checks for redacted findings and APK entry scanning. Consolidate workspace documentation without app behavior changes. SOURCE_ONLY; no APK was built or replaced.
 - 1.22.72 (code 393): Confirm Stack picture timing against distinctive cuts in three sections. When the pictures correspond but their timing is approximate, Review offers a per-track choice that is off by default. Unmatched tracks keep their existing timing. Sound alignment, playback quality and previous APKs are unchanged. SOURCE_ONLY; not a published release.
+- 1.22.73 (code 394): Apply accepted Stack timings to attached video tiles as well as audio. Repair a stale selected tile when the saved timing is already correct, without restarting audio or seeking unselected tiles to a new offset. Preserve the picture and sound matchers, native playback, and normal drift cooldown. SOURCE_ONLY; not a published release.

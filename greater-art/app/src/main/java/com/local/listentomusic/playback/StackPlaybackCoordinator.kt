@@ -219,6 +219,27 @@ internal class StackPlaybackCoordinator(
         } catch (failure: Exception) { preview.release(); throw failure }
     }
 
+    /** Transport commands are deliberate. The periodic drift cooldown must not eat a small seek. */
+    private fun seekAttachedVideo(voice: Voice, targetMs: Long, nowMs: Long) {
+        val preview = voice.videoPreview ?: return
+        safePlayer {
+            if (preview.currentPosition != targetMs) {
+                preview.seekTo(targetMs)
+                voice.lastVideoSeekMs = nowMs
+            }
+        }
+    }
+
+    private fun setVoiceReadyToPlay(voice: Voice, ready: Boolean) {
+        voice.player.playWhenReady = ready
+        val preview = voice.videoPreview ?: return
+        safePlayer {
+            if (ready && preview.playbackParameters != voice.player.playbackParameters)
+                preview.playbackParameters = voice.player.playbackParameters
+            if (preview.playWhenReady != ready) preview.playWhenReady = ready
+        }
+    }
+
     private fun syncVideo(voice: Voice, nowMs: Long) {
         val preview = voice.videoPreview ?: return
         if (nowMs - voice.lastVideoSyncMs < 250L) return
@@ -304,9 +325,10 @@ internal class StackPlaybackCoordinator(
     /** Park a voice exactly on its target so the gate or entry logic can start it on time. */
     private fun parkVoice(voice: Voice, masterMs: Long, nowMs: Long, alwaysSeek: Boolean, leadMs: Long = 0L) {
         val target = boundedSeek(voicePosition(voice.file, masterMs) + leadMs, knownDuration(voice.file))
-        voice.player.playWhenReady = false
+        setVoiceReadyToPlay(voice, false)
         if (alwaysSeek || kotlin.math.abs(voice.player.currentPosition - target) > STACK_START_ALIGNMENT_MS) {
             voice.player.seekTo(target)
+            if (alwaysSeek) seekAttachedVideo(voice, target, nowMs)
         }
         applyRate(voice, 1f)
         voice.resetDrift(nowMs)
@@ -357,7 +379,7 @@ internal class StackPlaybackCoordinator(
             safePlayer {
                 applyRate(voice, 1f)
                 voice.resetDrift(nowMs)
-                voice.player.playWhenReady = true
+                setVoiceReadyToPlay(voice, true)
             }
         }
         // Only the actual primary can be asked to play to its own EOF.
@@ -390,7 +412,7 @@ internal class StackPlaybackCoordinator(
         val duration = knownDuration(voice.file)
         val rawTarget = voicePosition(voice.file, masterMs)
         if (duration > 0L && rawTarget >= duration) {
-            if (voice.player.playWhenReady) voice.player.pause()
+            if (voice.player.playWhenReady) setVoiceReadyToPlay(voice, false)
             return
         }
         val current = voice.player.currentPosition
@@ -407,12 +429,12 @@ internal class StackPlaybackCoordinator(
             if (gap <= STACK_ENTRY_LEAD_MS) {
                 applyRate(voice, 1f)
                 voice.resetDrift(nowMs)
-                voice.player.playWhenReady = true
+                setVoiceReadyToPlay(voice, true)
             }
             return
         }
         if (rawTarget < 0L) {
-            voice.player.pause()
+            setVoiceReadyToPlay(voice, false)
             voice.player.seekTo(0L)
             return
         }
@@ -470,11 +492,13 @@ internal class StackPlaybackCoordinator(
     fun setAlignments(alignments: Map<String, StackAlignment>) {
         if (!active) return
         val changed = mutableSetOf<String>()
+        val reviewed = mutableSetOf<String>()
         for (i in slots.indices) {
             val slot = slots[i]
             alignments[slot.file.path]?.let { value ->
                 if (!value.confident || !value.offsetUs.isFinite() || value.timeScale !in .97..1.03) return@let
                 val isPrimary = slot.file.path == primaryPath
+                if (!isPrimary) reviewed += slot.file.path
                 val next = if (isPrimary) 0L else value.offsetMs.coerceIn(-30_000L, 30_000L)
                 val scale = if (isPrimary) 1.0 else value.timeScale
                 val offsetUs = if (isPrimary) 0.0 else value.offsetUs.coerceIn(-30_000_000.0, 30_000_000.0)
@@ -485,9 +509,18 @@ internal class StackPlaybackCoordinator(
                 }
             }
         }
-        if (changed.isEmpty()) return
+        // A zero suggestion can be correct while its separately decoded tile is stale.
+        // Only snap accepted, attached tiles. Leave an unchecked or unmatched take alone.
+        val unchangedTiles = voices.filter {
+            it.videoPreview != null && it.file.path in reviewed && it.file.path !in changed
+        }
+        if (changed.isEmpty() && unchangedTiles.isEmpty()) return
         val master = position()
         val nowMs = SystemClock.elapsedRealtime()
+        unchangedTiles.forEach { voice ->
+            seekAttachedVideo(voice, boundedSeek(voicePosition(voice.file, master), knownDuration(voice.file)), nowMs)
+        }
+        if (changed.isEmpty()) return
         if (playing) {
             // Apply is one group transition. Do not let the reference advance
             // while an individually parked singer seeks and fills its buffer.
@@ -694,7 +727,7 @@ internal class StackPlaybackCoordinator(
         anchorMs = position()
         playing = false
         gateDeadlineMs = 0L
-        voices.toList().forEach { voice -> safePlayer { voice.player.pause() } }
+        voices.toList().forEach { voice -> safePlayer { setVoiceReadyToPlay(voice, false) } }
         internalMainChange = true
         try { main.pause() } finally { internalMainChange = false }
         publish()

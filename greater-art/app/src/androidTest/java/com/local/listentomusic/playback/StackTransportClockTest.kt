@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.ui.PlayerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.local.listentomusic.MainActivity
@@ -46,6 +47,53 @@ class StackTransportClockTest {
     @Test fun playingSeekIntoLongerTakeKeepsTheRequestedTimeline() = seekIntoSurvivor(true)
 
     @Test fun pausedSeekIntoLongerTakeKeepsTheRequestedTimeline() = seekIntoSurvivor(false)
+
+    @Test fun pausedApplySeeksTheVisibleCompanionEvenBelowTheDriftThreshold() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val primary = tone(12)
+        val video = File.createTempFile("ga-tile-apply-", ".mp4", File("/sdcard/Download"))
+        try {
+            instrumentation.context.assets.open("ambient-frame-cuts-sdr.mp4").use { source ->
+                video.outputStream().use { source.copyTo(it) }
+            }
+            val companion = media(video, 8000).copy(kind = MediaKind.VIDEO)
+            exercise(listOf(media(primary, 12000), companion)) { coordinator, _ ->
+                await("playing reference") { it.primaryPath == primary.canonicalPath && it.positionMs > 0 && !it.synchronizing }
+                val owner = Any()
+                lateinit var view: PlayerView
+                try {
+                    instrumentation.runOnMainSync {
+                        coordinator.pause()
+                        coordinator.seek(2000)
+                        view = PlayerView(instrumentation.targetContext)
+                        coordinator.attachVideo(companion.path, owner, view)
+                    }
+                    await("paused video is ready") {
+                        var ready = false
+                        instrumentation.runOnMainSync { ready = view.player?.playbackState == Player.STATE_READY }
+                        ready && !it.playing && it.positionMs == 2000L
+                    }
+                    instrumentation.runOnMainSync {
+                        val tile = requireNotNull(view.player)
+                        val accepted = mapOf(companion.path to StackAlignment(100L, 1.0, true))
+                        assertEquals(2000L, tile.currentPosition)
+                        coordinator.setAlignments(accepted)
+                        assertEquals("Apply must also seek the visible tile", 2100L, tile.currentPosition)
+                        assertFalse(tile.playWhenReady)
+                        tile.seekTo(2300L) // Simulate tile-only drift while the saved mapping is already correct.
+                        coordinator.setAlignments(accepted)
+                        assertEquals("Same accepted mapping must repair a stale visible tile", 2100L, tile.currentPosition)
+                        assertEquals(2000L, coordinator.position())
+                    }
+                } finally {
+                    instrumentation.runOnMainSync { coordinator.attachVideo(companion.path, owner, null) }
+                }
+            }
+        } finally {
+            primary.delete()
+            video.delete()
+        }
+    }
 
     @Test fun rejectedTailPromotionDoesNotSwallowTheSeekOrClampSavedMaps() {
         val files = listOf(tone(10), tone(50), tone(50))
