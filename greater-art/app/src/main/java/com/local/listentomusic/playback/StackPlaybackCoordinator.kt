@@ -20,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 internal fun newStackAudioPlayer(context: Context): ExoPlayer =
@@ -402,7 +401,8 @@ internal class StackPlaybackCoordinator(
             publish()
         }
         if (gated) { tryOpenStartGate(); return }
-        if (!playing || !main.isPlaying) return
+        if (!playing) { publish(); return }
+        if (!main.isPlaying) return
         val voice = voices.firstOrNull { it.player === player } ?: return
         safePlayer { syncVoice(voice, position(), SystemClock.elapsedRealtime()) }
     }
@@ -789,7 +789,8 @@ internal class StackPlaybackCoordinator(
     }
 
     fun onMainReady() {
-        if (active && gated) tryOpenStartGate()
+        if (!active) return
+        if (gated) tryOpenStartGate() else if (!playing) publish()
     }
 
     fun onMainIsPlayingChanged(isPlaying: Boolean) {
@@ -974,10 +975,10 @@ internal class StackPlaybackCoordinator(
         ticker?.cancel()
         ticker = scope.launch {
             while (isActive && active) {
-                // Fine 20 Hz sync only while playing or opening the start gate; a paused
-                // session idles at 4 Hz and wakes at once on play or seek.
-                if (playing || gated) delay(STACK_SYNC_TICK_MS)
-                else withTimeoutOrNull(STACK_IDLE_TICK_MS) { tickerWake.receive() }
+                // Paused seeks, Apply and ready callbacks publish their own changes.
+                // Only active playback and the start gate need periodic sync.
+                awaitStackTick(playing || gated, tickerWake)
+                if (!playing && !gated) continue
                 if (gated) {
                     tryOpenStartGate()
                 } else {

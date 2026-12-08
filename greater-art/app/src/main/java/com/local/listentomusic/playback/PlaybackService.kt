@@ -66,7 +66,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var preferences: AppPreferences
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val saveMutex = Mutex()
-    private val practiceLoopPlaying = MutableStateFlow(false)
+    private val playerAdvancing = MutableStateFlow(false)
     private val saveGeneration = AtomicLong()
     private var destroyed = false
     private var hadMediaItem = false
@@ -304,7 +304,7 @@ class PlaybackService : MediaLibraryService() {
             }
             override fun onAudioSessionIdChanged(audioSessionId: Int) { applyGain() }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                practiceLoopPlaying.value = isPlaying
+                playerAdvancing.value = isPlaying
                 if (!isPlaying && player.playbackState == Player.STATE_ENDED && PlaybackSleepTimer.finishAtTrackEnd())
                     pauseEveryPlayer()
                 stackCoordinator.onMainIsPlayingChanged(isPlaying)
@@ -363,7 +363,10 @@ class PlaybackService : MediaLibraryService() {
                         rememberRecording(path, duration, oldPosition.positionMs)
                     }
                 }
-                if (reason == Player.DISCONTINUITY_REASON_SEEK) stackCoordinator.onMainSeek()
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+                    stackCoordinator.onMainSeek()
+                    scheduleSave()
+                }
             }
             override fun onRepeatModeChanged(repeatMode: Int) = scheduleSave()
             override fun onPlayerError(error: PlaybackException) {
@@ -399,7 +402,7 @@ class PlaybackService : MediaLibraryService() {
         serviceScope.launch {
             // Only poll during a complete active A–B loop, not 20 times per second
             // for the entire lifetime of an idle/paused playback service.
-            combine(PracticeLoop.state, practiceLoopPlaying) { range, playing -> range to playing }
+            combine(PracticeLoop.state, playerAdvancing) { range, playing -> range to playing }
                 .collectLatest { (range, playing) ->
                     if (!playing || range.path == null || range.start == null || range.end == null) return@collectLatest
                     while (isActive) {
@@ -427,8 +430,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         serviceScope.launch {
-            while (isActive) {
-                delay(5_000)
+            playerAdvancing.runPlaybackTicks(5_000L) {
                 if (player.currentMediaItem != null) saveNow()
             }
         }

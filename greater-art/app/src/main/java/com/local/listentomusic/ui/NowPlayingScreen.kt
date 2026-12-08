@@ -207,6 +207,7 @@ import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.GaVideoOverlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -1448,14 +1449,17 @@ private fun AudioPlayer(
     onLocateCurrent: () -> Unit,
     modifier: Modifier,
 ) {
-    var waveformLoading by remember(playback.currentPath) { mutableStateOf(true) }
+    val waveformLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var waveformLoading by remember(playback.currentPath, waveformLifecycle) { mutableStateOf(true) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val waveform by produceState<FloatArray?>(null, playback.currentPath) {
+    val waveform by produceState<FloatArray?>(null, playback.currentPath, waveformLifecycle) {
         value = null
-        // Playback and artwork get the first frame; stale requests are cancelled by
-        // produceState when the user skips rapidly.
-        value = playback.currentPath?.let { onLoadWaveform(it) }
-        waveformLoading = false
+        waveformLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (waveformLoading) {
+                value = playback.currentPath?.let { onLoadWaveform(it) }
+                waveformLoading = false
+            }
+        }
     }
     BoxWithConstraints(
         modifier = modifier,

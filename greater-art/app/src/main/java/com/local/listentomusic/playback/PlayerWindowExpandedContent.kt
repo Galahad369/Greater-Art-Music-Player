@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -67,7 +68,9 @@ internal fun PlayerWindowExpandedContent(
     onShare: (Intent) -> Unit,
     onShareFailure: (String) -> Unit,
 ) {
-    val playback by viewModel.playback.collectAsState()
+    val playback by viewModel.displayedPlayback.collectAsStateWithLifecycle(
+        initialValue = remember(viewModel) { viewModel.playback.value },
+    )
     val queue by viewModel.queue.collectAsState()
     val library by viewModel.library.collectAsState()
     val settings by viewModel.settings.collectAsState()

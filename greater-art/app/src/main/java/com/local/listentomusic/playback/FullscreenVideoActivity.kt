@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.local.listentomusic.MainActivity
 import com.local.listentomusic.MainViewModel
 import com.local.listentomusic.BuildConfig
@@ -62,7 +63,9 @@ class FullscreenVideoActivity : ComponentActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enforceImmersiveSystemBars()
         setContent {
-            val playback by viewModel.playback.collectAsState()
+            val playback by viewModel.displayedPlayback.collectAsStateWithLifecycle(
+                initialValue = remember(viewModel) { viewModel.playback.value },
+            )
             val queue by viewModel.queue.collectAsState()
             val controller by viewModel.controller.collectAsState()
             val settings by viewModel.settings.collectAsState()
