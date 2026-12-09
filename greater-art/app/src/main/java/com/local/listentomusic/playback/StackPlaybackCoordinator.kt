@@ -145,12 +145,14 @@ internal class StackPlaybackCoordinator(
     }
 
     private fun safePlayer(op: () -> Unit) {
-        try { op() } catch (failure: Exception) {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastFailureReportMs > 5_000L) {
-                lastFailureReportMs = now
-                com.local.listentomusic.diagnostics.CrashReports.recordRecoverable("stack-player", failure)
-            }
+        try { op() } catch (failure: Exception) { reportPlayerFailure(failure) }
+    }
+
+    private fun reportPlayerFailure(failure: Exception) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastFailureReportMs > 5_000L) {
+            lastFailureReportMs = now
+            com.local.listentomusic.diagnostics.CrashReports.recordRecoverable("stack-player", failure)
         }
     }
 
@@ -406,19 +408,36 @@ internal class StackPlaybackCoordinator(
         if (gated) { tryOpenStartGate(); return }
         if (!playing) { publish(); return }
         if (!main.isPlaying) return
-        val voice = voices.firstOrNull { it.player === player } ?: return
-        safePlayer { syncVoice(voice, position(), SystemClock.elapsedRealtime()) }
+        syncVoices(listOf(readyVoice))
+    }
+
+    private fun syncVoices(batch: List<Voice>) {
+        if (batch.isEmpty()) return
+        // The session's end is shared. Read it once, outside the timed pair, not once per companion.
+        val duration = sessionDuration()
+        visitStackClockPairs(batch, SystemClock::elapsedRealtimeNanos, { position(duration) },
+            { it.player.currentPosition }, ::reportPlayerFailure) { voice, master, current, span ->
+            syncVoice(voice, master, current, span, SystemClock.elapsedRealtime())
+        }
     }
 
     /** Single place where a running voice is started, parked, trimmed or (rarely) seeked. */
-    private fun syncVoice(voice: Voice, masterMs: Long, nowMs: Long) {
+    private fun syncVoice(voice: Voice, masterMs: Long, current: Long, spanNs: Long, nowMs: Long) {
+        val slot = slots.firstOrNull { it.file.path == voice.file.path } ?: return
+        val maxSpeed = maxOf(clockSpeed * slot.alignmentScale, voice.player.playbackParameters.speed.toDouble())
+        if (!stackClockPairReliable(spanNs, maxSpeed)) {
+            // Don't turn a scheduling pause into a seek or leave an old speed correction running blind.
+            voice.hasDrift = false
+            voice.dwell.reset()
+            if (voice.rateTrim != 1f) applyRate(voice, 1f)
+            return
+        }
         val duration = knownDuration(voice.file)
-        val rawTarget = voicePosition(voice.file, masterMs)
+        val rawTarget = stackMappedPosition(masterMs, slot)
         if (duration > 0L && rawTarget >= duration) {
             if (voice.player.playWhenReady) setVoiceReadyToPlay(voice, false)
             return
         }
-        val current = voice.player.currentPosition
         if (!voice.player.playWhenReady) {
             if (voice.player.playbackState != Player.STATE_READY) return
             val gap = current - rawTarget // > 0: parked ahead, waiting for the master
@@ -546,11 +565,6 @@ internal class StackPlaybackCoordinator(
     private fun sessionDuration(): Long =
         slots.asSequence().filter { it.error == null }
             .maxOfOrNull { stackTimelineEnd(it, knownDuration(it.file)) } ?: 0L
-
-    private fun clampToSession(value: Long): Long {
-        val duration = sessionDuration()
-        return if (duration > 0L) value.coerceIn(0L, duration) else value.coerceAtLeast(0L)
-    }
 
     fun start(files: List<MediaFile>, sides: Map<String, StackAudioSide> = emptyMap()): Boolean {
         if (released) return false
@@ -708,16 +722,18 @@ internal class StackPlaybackCoordinator(
         publish()
     }
 
-    fun position(): Long {
+    fun position(): Long = position(sessionDuration())
+
+    private fun position(duration: Long): Long {
         // Media3 acknowledges seeks asynchronously; the barrier must retain the
         // requested timeline, not replace it with a stale pre-seek position.
-        if (gated) return clampToSession(anchorMs)
+        if (gated) return boundedSeek(anchorMs, duration)
         val fallback = if (playing && !gated) {
             anchorMs + ((SystemClock.elapsedRealtime() - anchorTimeMs) * clockSpeed).toLong()
         } else anchorMs
         val primaryAvailable = main.currentMediaItem?.mediaId == primaryPath &&
             main.playbackState != Player.STATE_IDLE
-        return clampToSession(stackMasterPosition(main.currentPosition, fallback, primaryAvailable))
+        return boundedSeek(stackMasterPosition(main.currentPosition, fallback, primaryAvailable), duration)
     }
 
     fun play() {
@@ -822,7 +838,7 @@ internal class StackPlaybackCoordinator(
             publish()
             return
         }
-        voices.toList().forEach { voice -> safePlayer { syncVoice(voice, master, nowMs) } }
+        syncVoices(voices.toList())
         publish()
     }
 
@@ -1031,7 +1047,7 @@ internal class StackPlaybackCoordinator(
                                 stackBufferRequiresGate(nowMs, voice.bufferingSinceMs, voice.controlledSeekUntilMs)
                         }
                         if (stalled) { armStartGate(master); publish(); continue }
-                        voices.toList().forEach { voice -> safePlayer { syncVoice(voice, master, nowMs) } }
+                        syncVoices(voices.toList())
                     }
                 }
                 // Delayed starts need a fine timer; Compose does not need 20 updates/second.

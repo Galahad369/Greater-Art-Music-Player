@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.75 (code 396)**
+Current source: **1.22.76 (code 397)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -574,3 +574,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.73 (code 394): Apply accepted Stack timings to attached video tiles as well as audio. Repair a stale selected tile when the saved timing is already correct, without restarting audio or seeking unselected tiles to a new offset. Preserve the picture and sound matchers, native playback, and normal drift cooldown. SOURCE_ONLY; not a published release.
 - 1.22.74 (code 395): Precompute future audio waveforms only while charging. Stop hidden or paused progress timers, the idle Stack heartbeat and paused periodic position saves. Preserve on-demand cached waveforms, paused seeks, the active 50 ms Stack clock and full-quality playback. SOURCE_ONLY; phone energy savings and public release are separate gates.
 - 1.22.75 (code 396): Add per-track Left, Stereo and Right placement to the Stack mixer. Preserve original stereo, sample precision, timing maps and native video. Persist placement in saved Stacks and stereo WAV export. SOURCE_ONLY; no public release.
+- 1.22.76 (code 397): Compare each Stack companion with a fresh primary clock reading. Ignore comparisons interrupted by a stall; retain saved offset, rate, pitch and native media quality. SOURCE_ONLY; no public release.
