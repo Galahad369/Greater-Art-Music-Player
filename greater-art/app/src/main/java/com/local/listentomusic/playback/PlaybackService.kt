@@ -82,6 +82,7 @@ class PlaybackService : MediaLibraryService() {
     private var widgetJob: Job? = null
     private val layers = mutableListOf<LayerPlayer>()
     private lateinit var stackCoordinator: StackPlaybackCoordinator
+    private val primarySide = StackSideRoute()
     private var baseMainGain = 1f
     private var focusHeld = false
     private val focusRequest by lazy {
@@ -115,7 +116,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         preferences = AppPreferences(applicationContext)
-        val renderersFactory = DefaultRenderersFactory(this)
+        val renderersFactory = StackSideRenderers(this, primarySide)
             .setEnableDecoderFallback(true)
         val extractorsFactory = DefaultExtractorsFactory()
             .setConstantBitrateSeekingEnabled(true)
@@ -156,9 +157,9 @@ class PlaybackService : MediaLibraryService() {
         player.repeatMode = Player.REPEAT_MODE_ONE
         player.shuffleModeEnabled = false
         stackCoordinator = StackPlaybackCoordinator(this, player, serviceScope,
-            onPrimaryBoundary = PlaybackSleepTimer::finishAtTrackEnd, onLevelsChanged = ::applyMixLevels)
-        StackPlayback.startCommand = { files ->
-            stackCoordinator.start(files).also { started ->
+            onPrimaryBoundary = PlaybackSleepTimer::finishAtTrackEnd, primarySide = primarySide, onLevelsChanged = ::applyMixLevels)
+        StackPlayback.startCommand = { files, sides ->
+            stackCoordinator.start(files, sides).also { started ->
                 if (started) layers.toList().forEach { removeLayer(it.id) }
             }
         }
@@ -166,6 +167,7 @@ class PlaybackService : MediaLibraryService() {
         StackPlayback.removeCommand = stackCoordinator::remove
         StackPlayback.primaryCommand = { stackCoordinator.setPrimary(it) }
         StackPlayback.volumeCommand = stackCoordinator::setVolume
+        StackPlayback.sideCommand = stackCoordinator::setSide
         StackPlayback.muteCommand = stackCoordinator::toggleMute
         StackPlayback.soloCommand = stackCoordinator::toggleSolo
         StackPlayback.playCommand = stackCoordinator::play

@@ -37,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +49,8 @@ import com.local.listentomusic.data.PlayHistoryEntry
 import com.local.listentomusic.data.SavedStack
 import com.local.listentomusic.data.SavedStackCodec
 import com.local.listentomusic.data.SavedStackTrack
+import com.local.listentomusic.data.toSavedTrack
+import com.local.listentomusic.model.StackAudioSide
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.sourceMediaPath
@@ -130,16 +135,16 @@ fun StackScreen(
     LaunchedEffect(session.slots, session.primaryPath, session.loopEnabled) {
         if (session.active) {
             stagedPaths = session.slots.map { it.file.path }
-            stagedPresetRaw = com.local.listentomusic.data.SavedStackCodec.encode(listOf(SavedStack("draft", "draft", session.slots.map {
-                com.local.listentomusic.data.SavedStackTrack(it.file.path, it.volume, it.muted, it.solo, it.offsetMs, it.alignmentScale, it.alignmentOffsetUs)
-            }, session.primaryPath ?: session.slots.first().file.path, session.loopEnabled)))
+            stagedPresetRaw = SavedStackCodec.encode(listOf(SavedStack("draft", "draft", session.slots.map { it.toSavedTrack() },
+                session.primaryPath ?: session.slots.first().file.path, session.loopEnabled)))
         }
     }
 
     val rebasedDraft = if (session.active) emptyList() else staged.map { file ->
         val saved = stagedPreset?.tracks?.firstOrNull { it.path == file.path }
         StackSlot(file, saved?.volume ?: 1f, saved?.muted ?: false, saved?.solo ?: false, offsetMs = saved?.offsetMs ?: 0L,
-            alignmentScale = saved?.alignmentScale ?: 1.0, alignmentOffsetUs = saved?.alignmentOffsetUs)
+            alignmentScale = saved?.alignmentScale ?: 1.0, alignmentOffsetUs = saved?.alignmentOffsetUs,
+            side = saved?.side ?: StackAudioSide.STEREO)
     }.let { slots ->
         if (slots.isNotEmpty() && stagedPreset != null && slots.none { it.file.path == stagedPreset.primaryPath })
             stackRebaseMappings(slots, slots.first())
@@ -153,6 +158,12 @@ fun StackScreen(
     val displayedPaths = remember(displayed) { displayed.map { it.file.path }.toSet() }
     val draftPrimary = stagedPreset?.primaryPath?.takeIf { it in displayedPaths } ?: staged.firstOrNull()?.path
     val currentPrimary = if (session.active) session.primaryPath else draftPrimary
+    fun editDraft(path: String, change: (SavedStackTrack) -> SavedStackTrack) {
+        val primary = draftPrimary ?: return
+        val tracks = displayed.map { slot -> slot.toSavedTrack().let { if (it.path == path) change(it) else it } }
+        stagedPresetRaw = SavedStackCodec.encode(listOf(SavedStack("draft", "draft", tracks, primary,
+            stagedPreset?.loopEnabled ?: STACK_LOOP_DEFAULT)))
+    }
     LaunchedEffect(session.active, session.primaryPath, displayedPaths) {
         if (!alignmentState.belongsTo(session)) StackAlignmentController.discard()
     }
@@ -357,6 +368,9 @@ fun StackScreen(
                     isScrolling = { trackListState.isScrollInProgress },
                     onToggleExpanded = { expandedPath = if (expandedPath == path) null else path },
                     onEditOffset = if (isPrimary || alignmentState.running) null else ({ offsetPath = path }),
+                    onSide = { side ->
+                        if (session.active) StackPlayback.setSide(path, side) else editDraft(path) { it.copy(side = side) }
+                    },
                     onRemove = {
                         stagedPaths = stagedPaths - path
                         if (session.active) StackPlayback.remove(path)
@@ -507,7 +521,7 @@ fun StackScreen(
                             onClick = {
                                 val primary = draftPrimary
                                 val ordered = staged.sortedBy { if (it.path == primary) 0 else 1 }
-                                if (StackPlayback.start(ordered)) {
+                                if (StackPlayback.start(ordered, displayed.associate { it.file.path to it.side })) {
                                     displayed.forEach { slot ->
                                         StackPlayback.setVolume(slot.file.path, slot.volume)
                                         if (slot.muted) StackPlayback.toggleMute(slot.file.path)
@@ -567,17 +581,8 @@ fun StackScreen(
                 StackAlignmentController.discard()
                 if (session.active) {
                     StackPlayback.setAlignments(mapOf(slot.file.path to alignment))
-                } else if (draftPrimary != null) {
-                    val tracks = displayed.map {
-                        val edit = it.file.path == slot.file.path
-                        SavedStackTrack(it.file.path, it.volume, it.muted, it.solo,
-                            if (edit) alignment.offsetMs else it.offsetMs,
-                            if (edit) alignment.timeScale else it.alignmentScale,
-                            if (edit) alignment.offsetUs else it.alignmentOffsetUs)
-                    }
-                    stagedPresetRaw = SavedStackCodec.encode(listOf(SavedStack("draft", "draft", tracks,
-                        draftPrimary, stagedPreset?.loopEnabled ?: STACK_LOOP_DEFAULT)))
-                }
+                } else editDraft(slot.file.path) { it.copy(offsetMs = alignment.offsetMs,
+                    alignmentScale = alignment.timeScale, alignmentOffsetUs = alignment.offsetUs) }
                 offsetPath = null
             },
         )
@@ -734,6 +739,7 @@ private fun StackTrackRow(
     isScrolling: () -> Boolean,
     onToggleExpanded: () -> Unit,
     onEditOffset: (() -> Unit)?,
+    onSide: (StackAudioSide) -> Unit,
     onRemove: () -> Unit,
 ) {
     val path = slot.file.path
@@ -781,7 +787,8 @@ private fun StackTrackRow(
                     else -> slot.file.artist
                 }
                 Text(
-                    status,
+                    if (slot.side == StackAudioSide.STEREO || !slot.sideAvailable) status
+                    else listOf(status, slot.side.label(language)).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.labelSmall,
                     color = when {
                         slot.error != null -> MaterialTheme.colorScheme.error
@@ -833,9 +840,41 @@ private fun StackTrackRow(
                     )
                 }
             }
+            StackAudioPosition(slot, language, onSide)
         }
     }
     }
+}
+
+@Composable
+internal fun StackAudioPosition(slot: StackSlot, language: AppLanguage, onSide: (StackAudioSide) -> Unit) {
+    val title = uiText(language, "Audio position", "聲音位置")
+    Column(Modifier.fillMaxWidth().padding(start = GaSpacing.md, end = GaSpacing.md, bottom = 8.dp)) {
+        Text(title, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        // Left and right refer to physical speakers, not the reading direction.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                StackAudioSide.entries.forEachIndexed { index, side ->
+                    val label = side.label(language)
+                    SegmentedButton(selected = side == (if (slot.sideAvailable) slot.side else StackAudioSide.STEREO),
+                        onClick = { onSide(side) }, enabled = slot.error == null && (slot.sideAvailable || side == StackAudioSide.STEREO),
+                        shape = SegmentedButtonDefaults.itemShape(index, StackAudioSide.entries.size),
+                        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "${slot.file.name}, $title: $label" }
+                            .inspectElement("STACK_AUDIO_POSITION_${side.name}", label),
+                    ) { Text(label, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        }
+        if (!slot.sideAvailable && slot.error == null) Text(
+            uiText(language, "This format keeps its original channels.", "此格式會保留原有聲道。"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+private fun StackAudioSide.label(language: AppLanguage): String = when (this) {
+    StackAudioSide.LEFT -> uiText(language, "Left", "左")
+    StackAudioSide.STEREO -> uiText(language, "Stereo", "立體聲")
+    StackAudioSide.RIGHT -> uiText(language, "Right", "右")
 }
 
 @Composable

@@ -52,6 +52,7 @@ import com.local.listentomusic.data.openMedia
 import com.local.listentomusic.data.deleteDocumentIdentity
 import com.local.listentomusic.data.exactDeleteLeaf
 import com.local.listentomusic.data.migrateLegacyMediaKey
+import com.local.listentomusic.data.toSavedTrack
 import com.local.listentomusic.data.storageVolumeRoots
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
@@ -1085,7 +1086,7 @@ class MainViewModel internal constructor(
             val id = java.util.UUID.randomUUID().toString()
             try {
                 preferences.saveStack(com.local.listentomusic.data.SavedStack(id, resolvedName,
-                    clean.map { com.local.listentomusic.data.SavedStackTrack(it.file.path, it.volume, it.muted, it.solo, it.offsetMs, it.alignmentScale, it.alignmentOffsetUs) },
+                    clean.map { it.toSavedTrack() },
                     primary?.takeIf { path -> clean.any { it.file.path == path } } ?: clean.first().file.path,
                     loop, cleanKeyword))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

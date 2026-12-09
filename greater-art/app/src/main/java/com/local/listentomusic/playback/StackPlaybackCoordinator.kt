@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.model.MediaFile
+import com.local.listentomusic.model.StackAudioSide
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -22,8 +23,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
-internal fun newStackAudioPlayer(context: Context): ExoPlayer =
-    ExoPlayer.Builder(context, DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+internal fun newStackAudioPlayer(context: Context, route: StackSideRoute = StackSideRoute(StackAudioSide.STEREO)): ExoPlayer =
+    ExoPlayer.Builder(context, StackSideRenderers(context, route).setEnableDecoderFallback(true))
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 6_000, 100, 200)
             .setTargetBufferBytes(2 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build())
         .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
@@ -48,14 +49,15 @@ internal class StackPlaybackCoordinator(
     private val context: Context,
     private val main: ExoPlayer,
     private val scope: CoroutineScope,
-    private val companionFactory: (Context) -> ExoPlayer = ::newStackAudioPlayer,
+    private val companionFactory: ((Context) -> ExoPlayer)? = null,
     private val onPrimaryBoundary: () -> Boolean = { false },
     private val setRateParameters: (ExoPlayer, PlaybackParameters) -> Unit = { player, parameters ->
         player.playbackParameters = parameters
     },
+    private val primarySide: StackSideRoute = StackSideRoute(),
     private val onLevelsChanged: () -> Unit,
 ) {
-    private class Voice(var file: MediaFile, val player: ExoPlayer) {
+    private class Voice(var file: MediaFile, val player: ExoPlayer, val route: StackSideRoute) {
         var driftEma = 0.0
         var hasDrift = false
         var settleUntilMs = 0L
@@ -253,10 +255,11 @@ internal class StackPlaybackCoordinator(
         }
     }
 
-    private fun createVoice(file: MediaFile): Voice? {
+    private fun createVoice(file: MediaFile, side: StackAudioSide = StackAudioSide.STEREO): Voice? {
+        val route = StackSideRoute(side)
         var engine: ExoPlayer? = null
         return runCatching {
-        companionFactory(context).also { engine = it }.also { engine ->
+            (companionFactory?.invoke(context) ?: newStackAudioPlayer(context, route)).also { engine = it }.also { engine ->
                 engine.trackSelectionParameters = engine.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
                 engine.repeatMode = Player.REPEAT_MODE_OFF
@@ -296,7 +299,7 @@ internal class StackPlaybackCoordinator(
                     }
                 })
                 engine.prepare()
-            }.let { Voice(file, it) }
+            }.let { Voice(file, it, route) }
         }.getOrElse { engine?.release(); null }
     }
 
@@ -549,13 +552,13 @@ internal class StackPlaybackCoordinator(
         return if (duration > 0L) value.coerceIn(0L, duration) else value.coerceAtLeast(0L)
     }
 
-    fun start(files: List<MediaFile>): Boolean {
+    fun start(files: List<MediaFile>, sides: Map<String, StackAudioSide> = emptyMap()): Boolean {
         if (released) return false
         val unique = files.distinctBy { it.path }
         if (unique.size !in 2..StackPlayback.MAX_TRACKS || unique.size != files.size || unique.any { !valid(it) }) return false
         val prepared = mutableListOf<Voice>()
         for (file in unique.drop(1)) {
-            val voice = createVoice(file) ?: run { prepared.forEach(::releaseVoice); return false }
+            val voice = createVoice(file, sides[file.path] ?: StackAudioSide.STEREO) ?: run { prepared.forEach(::releaseVoice); return false }
             prepared += voice
         }
         // Allocation/initial setup can fail under decoder pressure. Keep the
@@ -563,9 +566,10 @@ internal class StackPlaybackCoordinator(
         stop(clearMain = false)
         previousRepeat = main.repeatMode
         previousShuffle = main.shuffleModeEnabled
-        slots += unique.map(::StackSlot)
+        slots += unique.map { StackSlot(it, side = sides[it.path] ?: StackAudioSide.STEREO) }
         voices += prepared
         primaryPath = unique.first().path
+        primarySide.position = slots.first().side
         anchorMs = 0L
         anchorTimeMs = SystemClock.elapsedRealtime()
         clockSpeed = main.playbackParameters.speed
@@ -661,6 +665,8 @@ internal class StackPlaybackCoordinator(
             detachVideo(replacement)
             replacement.videoUnavailable = false
             replacement.videoFrames = 0
+            replacement.route.position = slots.first { it.file.path == old.path }.side
+            primarySide.position = target.side
             replacement.player.setMediaItem(old.toMediaItem(), boundedSeek(now, knownDuration(old)))
             replacement.player.prepare()
             replacement.file = old
@@ -686,6 +692,12 @@ internal class StackPlaybackCoordinator(
     }
 
     fun setVolume(path: String, level: Float) = edit(path) { it.copy(volume = if (level.isFinite()) level.coerceIn(0f, 1f) else 0f) }
+    fun setSide(path: String, side: StackAudioSide) {
+        val route = if (path == primaryPath) primarySide else voices.firstOrNull { it.file.path == path }?.route ?: return
+        if (!route.supported && side != StackAudioSide.STEREO) return
+        route.position = side
+        edit(path) { it.copy(side = side) }
+    }
     fun toggleMute(path: String) = edit(path) { it.copy(muted = !it.muted) }
     fun toggleSolo(path: String) = edit(path) { it.copy(solo = !it.solo) }
     private fun edit(path: String, change: (StackSlot) -> StackSlot) {
@@ -927,6 +939,7 @@ internal class StackPlaybackCoordinator(
 
     fun stop(clearMain: Boolean) {
         if (!active) return
+        primarySide.position = null
         videoRecoveryToken = null
         videoRecoveryJob?.cancel(); videoRecoveryJob = null
         recoveringPrimaryVideo = false
@@ -959,8 +972,10 @@ internal class StackPlaybackCoordinator(
         lastPublishMs = SystemClock.elapsedRealtime()
         for (index in slots.indices) {
             val resolved = knownDuration(slots[index].file)
-            if (slots[index].resolvedDurationMs != resolved) {
-                slots[index] = slots[index].copy(resolvedDurationMs = resolved)
+            val path = slots[index].file.path
+            val supported = if (path == primaryPath) primarySide.supported else voices.firstOrNull { it.file.path == path }?.route?.supported ?: false
+            if (slots[index].resolvedDurationMs != resolved || slots[index].sideAvailable != supported) {
+                slots[index] = slots[index].copy(resolvedDurationMs = resolved, sideAvailable = supported)
             }
         }
         val healthy = slots.filter { it.error == null }.mapTo(mutableSetOf()) { it.file.path }

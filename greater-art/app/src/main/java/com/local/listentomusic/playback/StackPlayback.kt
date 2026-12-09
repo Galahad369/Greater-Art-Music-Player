@@ -1,6 +1,7 @@
 package com.local.listentomusic.playback
 
 import com.local.listentomusic.model.MediaFile
+import com.local.listentomusic.model.StackAudioSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -17,6 +18,8 @@ data class StackSlot(
     val alignmentOffsetUs: Double? = null,
     /** A failed decorative video does not make its audio voice unavailable. */
     val videoUnavailable: Boolean = false,
+    val side: StackAudioSide = StackAudioSide.STEREO,
+    val sideAvailable: Boolean = true,
 )
 
 data class StackSession(
@@ -161,11 +164,12 @@ object StackPlayback {
     const val MAX_TRACKS = 8
     private val mutable = MutableStateFlow(StackSession())
     val state = mutable.asStateFlow()
-    internal var startCommand: ((List<MediaFile>) -> Boolean)? = null
+    internal var startCommand: ((List<MediaFile>, Map<String, StackAudioSide>) -> Boolean)? = null
     internal var addCommand: ((MediaFile) -> Boolean)? = null
     internal var removeCommand: ((String) -> Unit)? = null
     internal var primaryCommand: ((String) -> Unit)? = null
     internal var volumeCommand: ((String, Float) -> Unit)? = null
+    internal var sideCommand: ((String, StackAudioSide) -> Unit)? = null
     internal var muteCommand: ((String) -> Unit)? = null
     internal var soloCommand: ((String) -> Unit)? = null
     internal var playCommand: (() -> Unit)? = null
@@ -176,11 +180,15 @@ object StackPlayback {
     internal var stopCommand: (() -> Unit)? = null
     internal var videoCommand: ((String, Any, androidx.media3.ui.PlayerView?) -> Unit)? = null
 
-    fun start(files: List<MediaFile>): Boolean { transportRevision++; return startCommand?.invoke(files) ?: false }
+    fun start(files: List<MediaFile>, sides: Map<String, StackAudioSide> = emptyMap()): Boolean {
+        transportRevision++
+        return startCommand?.invoke(files, sides) ?: false
+    }
     fun add(file: MediaFile): Boolean = addCommand?.invoke(file) ?: false
     fun remove(path: String) { removeCommand?.invoke(path) }
     fun setPrimary(path: String) { primaryCommand?.invoke(path) }
     fun setVolume(path: String, volume: Float) { volumeCommand?.invoke(path, volume) }
+    fun setSide(path: String, side: StackAudioSide) { sideCommand?.invoke(path, side) }
     fun toggleMute(path: String) { muteCommand?.invoke(path) }
     fun toggleSolo(path: String) { soloCommand?.invoke(path) }
     fun play() { transportRevision++; playCommand?.invoke() }
@@ -198,7 +206,7 @@ object StackPlayback {
     internal fun publish(session: StackSession) { mutable.value = session }
     internal fun detach() {
         startCommand = null; addCommand = null; removeCommand = null; primaryCommand = null
-        volumeCommand = null; muteCommand = null; soloCommand = null
+        volumeCommand = null; sideCommand = null; muteCommand = null; soloCommand = null
         playCommand = null; pauseCommand = null; seekCommand = null; loopCommand = null; offsetsCommand = null; alignmentsCommand = null; stopCommand = null
         videoCommand = null
         mutable.value = StackSession()

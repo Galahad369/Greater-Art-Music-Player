@@ -8,6 +8,7 @@ import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.MediaKind
+import com.local.listentomusic.model.StackAudioSide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -41,6 +42,27 @@ class StackMixExportTest {
     }
 
     private fun read(uri: Uri) = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readBytes() }
+
+    @Test fun renderedWavHasTheWholeTakeOnlyInItsChosenEar() = runBlocking {
+        val owned = mutableListOf<Uri>()
+        fun fresh() = newFile().also(owned::add)
+        try {
+            val frames = 2048
+            val rate = 96_000
+            // Both sources contain signal only on the side opposite to the one selected.
+            val a = fixture(fresh(), rate, frames) { i, ch -> if (ch == 1) i / 4096f else 0f }
+            val b = fixture(fresh(), rate, frames) { i, ch -> if (ch == 0) -i / 8192f else 0f }
+            val dst = fresh()
+            exportStackMix(context, listOf(StackSlot(a, side = StackAudioSide.LEFT),
+                StackSlot(b, side = StackAudioSide.RIGHT)), a.path, dst) {}
+            val data = ByteBuffer.wrap(read(dst)).order(ByteOrder.LITTLE_ENDIAN)
+            assertEquals(rate, data.getInt(24))
+            for (i in 0 until frames) {
+                assertEquals(i / 16384f, data.getFloat(58 + i * 8), 0f)
+                assertEquals(-i / 32768f, data.getFloat(62 + i * 8), 0f)
+            }
+        } finally { owned.forEach { context.contentResolver.delete(it, null, null) } }
+    }
 
     @Test fun exactFloatSamplesRespectOffsetSoloMuteAndHeadroomAndNeverOverwrite() = runBlocking {
         val owned = mutableListOf<Uri>()
