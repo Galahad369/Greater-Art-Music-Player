@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.79 (code 400)**
+Current source: **1.22.80 (code 401)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -578,3 +578,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.77 (code 398): Isolate a timed-out Stack companion and recheck its mapped clock before rejoin. SOURCE_ONLY; no public APK replacement.
 - 1.22.78 (code 399): Time Stack late entry between sparse player reports using native presentation samples. Keep the failed 1.22.77 device evidence. SOURCE_ONLY.
 - 1.22.79 (code 400): Correct the diagnostic tag for release lint and observe both output clocks during an opt-in rejoin trace. No public release or change to saved offsets.
+- 1.22.80 (code 401): Steer visible silent Stack tiles to the selected timing instead of copying a different player's audio correction. SOURCE_ONLY; do not infer acoustic alignment from matching pictures.

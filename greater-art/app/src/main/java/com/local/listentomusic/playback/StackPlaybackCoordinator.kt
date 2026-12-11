@@ -87,6 +87,8 @@ internal class StackPlaybackCoordinator(
         var videoUnavailable = false
         var videoFrames = 0
         var videoPreview: ExoPlayer? = null
+        var tileClock = StackTileClock()
+        var catchFirstTile = true
         var lastVideoSyncMs = 0L
         var lastVideoSeekMs = 0L
 
@@ -180,6 +182,8 @@ internal class StackPlaybackCoordinator(
         voice.videoView = null
         val preview = voice.videoPreview
         voice.videoPreview = null
+        voice.tileClock.clear()
+        voice.catchFirstTile = true
         preview?.let { safePlayer { it.release() } }
     }
 
@@ -220,14 +224,20 @@ internal class StackPlaybackCoordinator(
             preview.trackSelectionParameters = preview.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             preview.volume = 0f
+            // This player is dedicated to one silent tile. The primary keeps its Ambient listener.
+            val tileClock = StackTileClock()
+            voice.tileClock = tileClock
+            if (voice.file.clipStartMs == 0L) {
+                preview.setVideoFrameMetadataListener { ptsUs, releaseNs, _, _ -> tileClock.frame(ptsUs, releaseNs) }
+            }
             preview.addListener(object : Player.Listener {
                 override fun onRenderedFirstFrame() { if (voice.videoPreview === preview) voice.videoFrames++ }
                 override fun onPlayerError(error: PlaybackException) {
                     if (!released && voice.videoPreview === preview) failVideo(voice, error)
                 }
             })
-            preview.setMediaItem(voice.file.toMediaItem(), voice.player.currentPosition)
-            preview.playbackParameters = voice.player.playbackParameters
+            preview.setMediaItem(voice.file.toMediaItem(), boundedSeek(voicePosition(voice.file, position()), knownDuration(voice.file)))
+            preview.playbackParameters = main.playbackParameters.withSpeed(tileBaseSpeed(voice))
             preview.playWhenReady = voice.player.playWhenReady && playing && !gated
             preview.prepare()
             return preview
@@ -238,6 +248,8 @@ internal class StackPlaybackCoordinator(
     private fun seekAttachedVideo(voice: Voice, targetMs: Long, nowMs: Long) {
         val preview = voice.videoPreview ?: return
         safePlayer {
+            voice.tileClock.clear()
+            voice.catchFirstTile = true
             if (preview.currentPosition != targetMs) {
                 preview.seekTo(targetMs)
                 voice.lastVideoSeekMs = nowMs
@@ -249,23 +261,39 @@ internal class StackPlaybackCoordinator(
         voice.player.playWhenReady = ready
         val preview = voice.videoPreview ?: return
         safePlayer {
-            if (ready && preview.playbackParameters != voice.player.playbackParameters)
-                preview.playbackParameters = voice.player.playbackParameters
             if (preview.playWhenReady != ready) preview.playWhenReady = ready
         }
     }
+
+    private fun tileBaseSpeed(voice: Voice): Float =
+        (main.playbackParameters.speed * (slots.firstOrNull { it.file.path == voice.file.path }?.alignmentScale ?: 1.0)).toFloat()
 
     private fun syncVideo(voice: Voice, nowMs: Long) {
         val preview = voice.videoPreview ?: return
         if (nowMs - voice.lastVideoSyncMs < 250L) return
         voice.lastVideoSyncMs = nowMs
         preview.playWhenReady = voice.player.playWhenReady && playing && !gated
-        if (preview.playbackParameters != voice.player.playbackParameters)
-            preview.playbackParameters = voice.player.playbackParameters
-        if (shouldRealignStackVideo(preview.currentPosition, voice.player.currentPosition,
-                preview.playbackState == Player.STATE_READY, nowMs - voice.lastVideoSeekMs)) {
+        val base = tileBaseSpeed(voice)
+        val moving = preview.playWhenReady && main.isPlaying && preview.playbackState == Player.STATE_READY
+        val before = SystemClock.elapsedRealtimeNanos()
+        val targetMs = boundedSeek(voicePosition(voice.file, position()), knownDuration(voice.file))
+        val reported = preview.currentPosition
+        if (!stackClockPairReliable(SystemClock.elapsedRealtimeNanos() - before, maxOf(base, preview.playbackParameters.speed).toDouble())) return
+        val shown = voice.tileClock.positionMs(System.nanoTime(), preview.playbackParameters.speed, reported)
+        val needsFirstSeek = if (moving && voice.catchFirstTile && shown != null) {
+            voice.catchFirstTile = false
+            kotlin.math.abs(targetMs - shown) >= 250L
+        } else false
+        if (moving && (needsFirstSeek ||
+                shouldRealignStackVideo(reported, targetMs, true, nowMs - voice.lastVideoSeekMs))) {
+            // One catch-up on attachment/transport (not on each rendered frame). Keep the
+            // existing cooldown for large later seeks; ordinary differences only steer this tile.
+            voice.tileClock.clear()
             voice.lastVideoSeekMs = nowMs
-            preview.seekTo(voice.player.currentPosition)
+            preview.seekTo(targetMs)
+        } else {
+            val speed = if (moving) stackTileSpeed(base, targetMs, shown ?: reported, preview.videoFormat?.frameRate ?: 0f) else base
+            if (preview.playbackParameters.speed != speed) preview.playbackParameters = preview.playbackParameters.withSpeed(speed)
         }
     }
 
