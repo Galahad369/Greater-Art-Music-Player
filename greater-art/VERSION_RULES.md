@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.77 (code 398)**
+Current source: **1.22.78 (code 399)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -576,3 +576,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.75 (code 396): Add per-track Left, Stereo and Right placement to the Stack mixer. Preserve original stereo, sample precision, timing maps and native video. Persist placement in saved Stacks and stereo WAV export. SOURCE_ONLY; no public release.
 - 1.22.76 (code 397): Compare each Stack companion with a fresh primary clock reading. Ignore comparisons interrupted by a stall; retain saved offset, rate, pitch and native media quality. SOURCE_ONLY; no public release.
 - 1.22.77 (code 398): Isolate a timed-out Stack companion and recheck its mapped clock before rejoin. SOURCE_ONLY; no public APK replacement.
+- 1.22.78 (code 399): Time Stack late entry between sparse player reports using native presentation samples. Keep the failed 1.22.77 device evidence. SOURCE_ONLY.

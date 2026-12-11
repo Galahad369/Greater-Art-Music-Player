@@ -1,6 +1,7 @@
 package com.local.listentomusic.playback
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
@@ -11,6 +12,7 @@ import java.nio.ByteBuffer
 // Null means ordinary playback, where even a mono source remains a native mono stream.
 internal class StackSideRoute(@Volatile var position: StackAudioSide? = null) {
     @Volatile var supported = true
+    val entryClock = StackEntryClock()
 }
 
 internal class StackSideRenderers(context: Context, private val route: StackSideRoute) : DefaultRenderersFactory(context) {
@@ -24,6 +26,27 @@ internal class StackSideAudioSink(sink: AudioSink, private val route: StackSideR
     private var config: AudioSink.AudioSinkConfig? = null
     private var sample: StackSample? = null
     private var dualMono = false
+    private var streamOffsetUs = 0L
+    private var advancing = false
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        streamOffsetUs = outputStreamOffsetUs
+        route.entryClock.clear()
+        super.setOutputStreamOffsetUs(outputStreamOffsetUs)
+    }
+
+    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+        if (!route.entryClock.requested || !advancing || sourceEnded) return super.getCurrentPositionUs(sourceEnded)
+        val before = SystemClock.elapsedRealtimeNanos()
+        val positionUs = super.getCurrentPositionUs(false)
+        val after = SystemClock.elapsedRealtimeNanos()
+        if (positionUs != AudioSink.CURRENT_POSITION_NOT_SET && after - before in 0L..1_000_000L)
+            route.entryClock.record(positionUs - streamOffsetUs, before + (after - before) / 2)
+        return positionUs
+    }
+
+    override fun play() { super.play(); advancing = true }
+    override fun pause() { advancing = false; route.entryClock.clear(); super.pause() }
 
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         val format = audioSinkConfig.format
@@ -64,8 +87,9 @@ internal class StackSideAudioSink(sink: AudioSink, private val route: StackSideR
         return true
     }
 
-    override fun flush() { pcm.flush(); super.flush() }
+    override fun flush() { pcm.flush(); route.entryClock.clear(); super.flush() }
     override fun reset() {
+        advancing = false; route.entryClock.clear()
         pcm.flush(); config = null; sample = null; dualMono = false
         super.reset()
     }

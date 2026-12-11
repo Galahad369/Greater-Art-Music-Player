@@ -75,6 +75,7 @@ internal class StackPlaybackCoordinator(
         var bufferingSinceMs = 0L
         val lateJoin = StackLateJoin()
         var entryWake: Runnable? = null
+        var entryWakeAtMs = 0L
         var controlledSeekUntilMs = 0L
         var videoOwner: Any? = null
         var videoView: androidx.media3.ui.PlayerView? = null
@@ -116,6 +117,7 @@ internal class StackPlaybackCoordinator(
     private var videoRecoveryToken: Any? = null
     private val recoveredPrimaryVideos = mutableSetOf<String>()
     private var gateDeadlineMs = 0L
+    private var entryEpochNs = 0L
     private var armingGate = false
     private var lastPublishMs = 0L
     private var lastFailureReportMs = 0L
@@ -354,6 +356,7 @@ internal class StackPlaybackCoordinator(
     private fun cancelEntryWake(voice: Voice) {
         voice.entryWake?.let(mainHandler::removeCallbacks)
         voice.entryWake = null
+        voice.entryWakeAtMs = 0L
     }
 
     private fun traceEntry(event: String, voice: Voice? = null, target: Long = -1L, position: Long = -1L) {
@@ -365,20 +368,23 @@ internal class StackPlaybackCoordinator(
 
     /** The normal 50 ms tick can miss a 5 ms entry window. Always re-read both clocks at wake. */
     private fun wakeForEntry(voice: Voice, delayMs: Long) {
+        val due = SystemClock.uptimeMillis() + delayMs.coerceAtMost(500L)
+        if (voice.entryWake != null && kotlin.math.abs(due - voice.entryWakeAtMs) <= 2L) return
         cancelEntryWake(voice)
-        if (delayMs > STACK_SYNC_TICK_MS) return
         val wake = Runnable {
             voice.entryWake = null
             if (playing && !gated && !released && main.isPlaying && voice.lateJoin.pending &&
                 voice in voices && !voice.player.playWhenReady) syncVoices(listOf(voice))
         }
         voice.entryWake = wake
-        mainHandler.postDelayed(wake, delayMs)
+        voice.entryWakeAtMs = due
+        mainHandler.postAtTime(wake, due)
     }
 
     /** Hold every player until all of them can produce audio at the same instant. */
     private fun armStartGate(requestedMaster: Long? = null, seekChanged: Set<String> = emptySet()) {
         if (!playing || !active) return
+        primarySide.entryClock.requested = false
         val master = requestedMaster ?: position()
         anchorMs = master
         anchorTimeMs = SystemClock.elapsedRealtime()
@@ -416,6 +422,8 @@ internal class StackPlaybackCoordinator(
             voice.lateJoin.onGroupRelease(voice.player.playbackState == Player.STATE_READY)
             if (voice.lateJoin.pending) traceEntry("parked-after-deadline", voice, master)
         }
+        entryEpochNs = SystemClock.elapsedRealtimeNanos()
+        primarySide.entryClock.requested = joining.any { it.lateJoin.pending }
         joining.filter { it.player.playbackState == Player.STATE_READY }.forEach { voice ->
             safePlayer {
                 applyRate(voice, 1f)
@@ -470,7 +478,11 @@ internal class StackPlaybackCoordinator(
             return
         }
         val duration = knownDuration(voice.file)
-        val rawTarget = stackMappedPosition(masterMs, slot)
+        val entryMaster = if (voice.lateJoin.pending && !voice.player.playWhenReady) {
+            val fallback = anchorMs + ((nowMs - anchorTimeMs) * clockSpeed.toDouble()).toLong()
+            primarySide.entryClock.position(masterMs, fallback, SystemClock.elapsedRealtimeNanos(), entryEpochNs, clockSpeed)
+        } else masterMs
+        val rawTarget = stackMappedPosition(entryMaster, slot)
         if (duration > 0L && rawTarget >= duration) {
             if (voice.player.playWhenReady) setVoiceReadyToPlay(voice, false)
             return
@@ -489,6 +501,8 @@ internal class StackPlaybackCoordinator(
                     StackLateJoin.Action.Play -> {
                         cancelEntryWake(voice)
                         traceEntry("catchup-play", voice, rawTarget, current)
+                        if (Log.isLoggable("GAStackRejoin", Log.DEBUG))
+                            Log.d("GAStackRejoin", "entry-clock reported=$masterMs projected=$entryMaster sampleUs=${primarySide.entryClock.last?.mediaUs}")
                         applyRate(voice, 1f)
                         voice.resetDrift(nowMs)
                         setVoiceReadyToPlay(voice, true)
@@ -521,7 +535,10 @@ internal class StackPlaybackCoordinator(
             voice.settleUntilMs = nowMs + STACK_SETTLE_MS
             return
         }
-        if (voice.lateJoin.pending) voice.lateJoin.joined()
+        if (voice.lateJoin.pending) {
+            voice.lateJoin.joined()
+            if (voices.none { it.lateJoin.pending }) primarySide.entryClock.requested = false
+        }
         if (nowMs < voice.settleUntilMs) return
 
         val drift = (current - rawTarget).toDouble()
@@ -809,6 +826,7 @@ internal class StackPlaybackCoordinator(
 
     fun pause() {
         if (!active) return
+        primarySide.entryClock.requested = false
         anchorMs = position()
         playing = false
         gateDeadlineMs = 0L
@@ -901,6 +919,7 @@ internal class StackPlaybackCoordinator(
 
     fun onMainSpeedChanged() {
         if (!active || internalMainChange) return
+        entryEpochNs = SystemClock.elapsedRealtimeNanos()
         anchorMs = position()
         anchorTimeMs = SystemClock.elapsedRealtime()
         clockSpeed = main.playbackParameters.speed
@@ -1011,6 +1030,7 @@ internal class StackPlaybackCoordinator(
     }
 
     fun stop(clearMain: Boolean) {
+        primarySide.entryClock.requested = false
         if (!active) return
         primarySide.position = null
         videoRecoveryToken = null
