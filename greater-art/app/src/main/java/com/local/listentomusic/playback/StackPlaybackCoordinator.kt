@@ -24,6 +24,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
+private const val STACK_REJOIN_TAG = "GAStackRejoin"
+private fun traceStackRejoin(): Boolean = Log.isLoggable(STACK_REJOIN_TAG, Log.DEBUG)
+
 internal fun newStackAudioPlayer(context: Context, route: StackSideRoute = StackSideRoute(StackAudioSide.STEREO)): ExoPlayer =
     ExoPlayer.Builder(context, StackSideRenderers(context, route).setEnableDecoderFallback(true))
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 6_000, 100, 200)
@@ -76,6 +79,8 @@ internal class StackPlaybackCoordinator(
         val lateJoin = StackLateJoin()
         var entryWake: Runnable? = null
         var entryWakeAtMs = 0L
+        var traceEntryUntilMs = 0L
+        var traceEntryNextMs = 0L
         var controlledSeekUntilMs = 0L
         var videoOwner: Any? = null
         var videoView: androidx.media3.ui.PlayerView? = null
@@ -163,6 +168,7 @@ internal class StackPlaybackCoordinator(
 
     private fun releaseVoice(voice: Voice) {
         cancelEntryWake(voice)
+        stopEntryTrace(voice)
         detachVideo(voice)
         safePlayer { voice.player.stop() }
         safePlayer { voice.player.release() }
@@ -360,10 +366,16 @@ internal class StackPlaybackCoordinator(
     }
 
     private fun traceEntry(event: String, voice: Voice? = null, target: Long = -1L, position: Long = -1L) {
-        if (Log.isLoggable("GAStackRejoin", Log.DEBUG)) {
-            Log.d("GAStackRejoin", "event=$event voice=${voice?.let(voices::indexOf) ?: -1} " +
+        if (traceStackRejoin()) {
+            Log.d(STACK_REJOIN_TAG, "event=$event voice=${voice?.let(voices::indexOf) ?: -1} " +
                 "target=$target position=$position bootNs=${SystemClock.elapsedRealtimeNanos()}")
         }
+    }
+
+    private fun stopEntryTrace(voice: Voice) {
+        voice.traceEntryUntilMs = 0L
+        voice.route.entryClock.requested = false
+        voice.route.entryClock.clear()
     }
 
     /** The normal 50 ms tick can miss a 5 ms entry window. Always re-read both clocks at wake. */
@@ -394,6 +406,7 @@ internal class StackPlaybackCoordinator(
             setMainPlayWhenReady(false)
             voices.toList().forEach { voice -> safePlayer {
                 cancelEntryWake(voice)
+                stopEntryTrace(voice)
                 parkVoice(voice, master, anchorTimeMs, alwaysSeek = voice.file.path in seekChanged)
             } }
         } finally { armingGate = false }
@@ -469,6 +482,21 @@ internal class StackPlaybackCoordinator(
     /** Single place where a running voice is started, parked, trimmed or (rarely) seeked. */
     private fun syncVoice(voice: Voice, masterMs: Long, current: Long, spanNs: Long, nowMs: Long) {
         val slot = slots.firstOrNull { it.file.path == voice.file.path } ?: return
+        // QA only: collect both existing sink readings, never change the rate or audio bytes.
+        if (voice.traceEntryUntilMs != 0L) {
+            if (nowMs >= voice.traceEntryUntilMs) {
+                stopEntryTrace(voice)
+                if (voices.none { it.lateJoin.pending || it.traceEntryUntilMs != 0L }) primarySide.entryClock.requested = false
+            } else if (nowMs >= voice.traceEntryNextMs) {
+                voice.traceEntryNextMs = nowMs + 100L
+                val p = primarySide.entryClock.last
+                val v = voice.route.entryClock.last
+                if (p != null && v != null) Log.d(STACK_REJOIN_TAG,
+                    "pair voice=${voices.indexOf(voice)} bootNs=${SystemClock.elapsedRealtimeNanos()} " +
+                        "pUs=${p.mediaUs} pNs=${p.atNs} vUs=${v.mediaUs} vNs=${v.atNs} " +
+                        "pRate=$clockSpeed vRate=${voice.player.playbackParameters.speed} scale=${slot.alignmentScale} offsetUs=${slot.alignmentOffsetUs}")
+            }
+        }
         val maxSpeed = maxOf(clockSpeed * slot.alignmentScale, voice.player.playbackParameters.speed.toDouble())
         if (!stackClockPairReliable(spanNs, maxSpeed)) {
             // Don't turn a scheduling pause into a seek or leave an old speed correction running blind.
@@ -501,8 +529,13 @@ internal class StackPlaybackCoordinator(
                     StackLateJoin.Action.Play -> {
                         cancelEntryWake(voice)
                         traceEntry("catchup-play", voice, rawTarget, current)
-                        if (Log.isLoggable("GAStackRejoin", Log.DEBUG))
-                            Log.d("GAStackRejoin", "entry-clock reported=$masterMs projected=$entryMaster sampleUs=${primarySide.entryClock.last?.mediaUs}")
+                        if (traceStackRejoin()) {
+                            Log.d(STACK_REJOIN_TAG, "entry-clock reported=$masterMs projected=$entryMaster sampleUs=${primarySide.entryClock.last?.mediaUs}")
+                            voice.route.entryClock.clear()
+                            voice.route.entryClock.requested = true
+                            voice.traceEntryUntilMs = nowMs + 950L
+                            voice.traceEntryNextMs = nowMs
+                        }
                         applyRate(voice, 1f)
                         voice.resetDrift(nowMs)
                         setVoiceReadyToPlay(voice, true)
@@ -537,7 +570,7 @@ internal class StackPlaybackCoordinator(
         }
         if (voice.lateJoin.pending) {
             voice.lateJoin.joined()
-            if (voices.none { it.lateJoin.pending }) primarySide.entryClock.requested = false
+            if (voices.none { it.lateJoin.pending || it.traceEntryUntilMs != 0L }) primarySide.entryClock.requested = false
         }
         if (nowMs < voice.settleUntilMs) return
 
@@ -830,7 +863,11 @@ internal class StackPlaybackCoordinator(
         anchorMs = position()
         playing = false
         gateDeadlineMs = 0L
-        voices.toList().forEach { voice -> safePlayer { cancelEntryWake(voice); setVoiceReadyToPlay(voice, false) } }
+        voices.toList().forEach { voice -> safePlayer {
+            cancelEntryWake(voice)
+            stopEntryTrace(voice)
+            setVoiceReadyToPlay(voice, false)
+        } }
         internalMainChange = true
         try { main.pause() } finally { internalMainChange = false }
         publish()
