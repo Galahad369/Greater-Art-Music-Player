@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -72,6 +73,8 @@ internal class StackPlaybackCoordinator(
         var seekLeadMs = STACK_INITIAL_SEEK_LEAD_MS
         var measuringSeekResidual = false
         var bufferingSinceMs = 0L
+        val lateJoin = StackLateJoin()
+        var entryWake: Runnable? = null
         var controlledSeekUntilMs = 0L
         var videoOwner: Any? = null
         var videoView: androidx.media3.ui.PlayerView? = null
@@ -157,6 +160,7 @@ internal class StackPlaybackCoordinator(
     }
 
     private fun releaseVoice(voice: Voice) {
+        cancelEntryWake(voice)
         detachVideo(voice)
         safePlayer { voice.player.stop() }
         safePlayer { voice.player.release() }
@@ -272,8 +276,11 @@ internal class StackPlaybackCoordinator(
                         if (playbackState == Player.STATE_BUFFERING) {
                             onMain {
                                 val voice = voices.firstOrNull { it.player === engine }
-                                if (voice != null && voice.bufferingSinceMs == 0L)
-                                    voice.bufferingSinceMs = SystemClock.elapsedRealtime()
+                                if (voice != null) {
+                                    if (voice.bufferingSinceMs == 0L) voice.bufferingSinceMs = SystemClock.elapsedRealtime()
+                                    if (voice.lateJoin.pending && voice.player.playWhenReady)
+                                        setVoiceReadyToPlay(voice, false)
+                                }
                             }
                         }
                         if (playbackState != Player.STATE_READY) return
@@ -344,6 +351,31 @@ internal class StackPlaybackCoordinator(
         try { main.playWhenReady = value } finally { internalMainChange = false }
     }
 
+    private fun cancelEntryWake(voice: Voice) {
+        voice.entryWake?.let(mainHandler::removeCallbacks)
+        voice.entryWake = null
+    }
+
+    private fun traceEntry(event: String, voice: Voice? = null, target: Long = -1L, position: Long = -1L) {
+        if (Log.isLoggable("GAStackRejoin", Log.DEBUG)) {
+            Log.d("GAStackRejoin", "event=$event voice=${voice?.let(voices::indexOf) ?: -1} " +
+                "target=$target position=$position bootNs=${SystemClock.elapsedRealtimeNanos()}")
+        }
+    }
+
+    /** The normal 50 ms tick can miss a 5 ms entry window. Always re-read both clocks at wake. */
+    private fun wakeForEntry(voice: Voice, delayMs: Long) {
+        cancelEntryWake(voice)
+        if (delayMs > STACK_SYNC_TICK_MS) return
+        val wake = Runnable {
+            voice.entryWake = null
+            if (playing && !gated && !released && main.isPlaying && voice.lateJoin.pending &&
+                voice in voices && !voice.player.playWhenReady) syncVoices(listOf(voice))
+        }
+        voice.entryWake = wake
+        mainHandler.postDelayed(wake, delayMs)
+    }
+
     /** Hold every player until all of them can produce audio at the same instant. */
     private fun armStartGate(requestedMaster: Long? = null, seekChanged: Set<String> = emptySet()) {
         if (!playing || !active) return
@@ -355,6 +387,7 @@ internal class StackPlaybackCoordinator(
         try {
             setMainPlayWhenReady(false)
             voices.toList().forEach { voice -> safePlayer {
+                cancelEntryWake(voice)
                 parkVoice(voice, master, anchorTimeMs, alwaysSeek = voice.file.path in seekChanged)
             } }
         } finally { armingGate = false }
@@ -379,6 +412,10 @@ internal class StackPlaybackCoordinator(
         anchorMs = master
         anchorTimeMs = nowMs
         // Late voices (gate timeout) stay parked; the entry logic starts them on time.
+        joining.forEach { voice ->
+            voice.lateJoin.onGroupRelease(voice.player.playbackState == Player.STATE_READY)
+            if (voice.lateJoin.pending) traceEntry("parked-after-deadline", voice, master)
+        }
         joining.filter { it.player.playbackState == Player.STATE_READY }.forEach { voice ->
             safePlayer {
                 applyRate(voice, 1f)
@@ -440,6 +477,25 @@ internal class StackPlaybackCoordinator(
         }
         if (!voice.player.playWhenReady) {
             if (voice.player.playbackState != Player.STATE_READY) return
+            if (voice.lateJoin.pending) {
+                when (val step = voice.lateJoin.next(current, rawTarget, clockSpeed * slot.alignmentScale,
+                        voice.seekLeadMs, duration)) {
+                    is StackLateJoin.Action.Seek -> {
+                        cancelEntryWake(voice)
+                        traceEntry("catchup-seek", voice, step.toMs, current)
+                        voice.player.seekTo(step.toMs)
+                    }
+                    is StackLateJoin.Action.Wait -> wakeForEntry(voice, step.wallMs)
+                    StackLateJoin.Action.Play -> {
+                        cancelEntryWake(voice)
+                        traceEntry("catchup-play", voice, rawTarget, current)
+                        applyRate(voice, 1f)
+                        voice.resetDrift(nowMs)
+                        setVoiceReadyToPlay(voice, true)
+                    }
+                }
+                return
+            }
             val gap = current - rawTarget // > 0: parked ahead, waiting for the master
             val desired = boundedSeek(rawTarget + voice.seekLeadMs, duration)
             if (rawTarget >= 0L && kotlin.math.abs(gap) >= STACK_HARD_RESYNC_MS &&
@@ -465,6 +521,7 @@ internal class StackPlaybackCoordinator(
             voice.settleUntilMs = nowMs + STACK_SETTLE_MS
             return
         }
+        if (voice.lateJoin.pending) voice.lateJoin.joined()
         if (nowMs < voice.settleUntilMs) return
 
         val drift = (current - rawTarget).toDouble()
@@ -755,7 +812,7 @@ internal class StackPlaybackCoordinator(
         anchorMs = position()
         playing = false
         gateDeadlineMs = 0L
-        voices.toList().forEach { voice -> safePlayer { setVoiceReadyToPlay(voice, false) } }
+        voices.toList().forEach { voice -> safePlayer { cancelEntryWake(voice); setVoiceReadyToPlay(voice, false) } }
         internalMainChange = true
         try { main.pause() } finally { internalMainChange = false }
         publish()
@@ -1044,9 +1101,9 @@ internal class StackPlaybackCoordinator(
                         val nowMs = SystemClock.elapsedRealtime()
                         val stalled = voices.any { voice ->
                             voice.player.playbackState == Player.STATE_BUFFERING && voiceInWindow(voice, master) &&
-                                stackBufferRequiresGate(nowMs, voice.bufferingSinceMs, voice.controlledSeekUntilMs)
+                                voice.lateJoin.requiresGroupWait(nowMs, voice.bufferingSinceMs, voice.controlledSeekUntilMs)
                         }
-                        if (stalled) { armStartGate(master); publish(); continue }
+                        if (stalled) { traceEntry("group-wait", target = master); armStartGate(master); publish(); continue }
                         syncVoices(voices.toList())
                     }
                 }
