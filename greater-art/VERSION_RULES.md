@@ -16,7 +16,17 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.71 (code 392)**
+Current source: **0.22.85 (code 407)**
+Allowed series transition: **1.22.85 -> 0.22.85**
+
+Android is in **beta**. Every new APK uses a `0.x.y` versionName until
+the owner explicitly starts the Google Play launch. Reserve `1.x` for that
+launch. The next normal change is 0.22.86 / 408. Compare Android builds by
+versionCode, never by the displayed name. Do not reset the counter at launch.
+At launch, update the beta build check and record the exact series transition.
+Earlier 1.x builds were previews, not a Google Play launch. Preserve their
+original manifest names, signatures, hashes and links in the [archive](releases/README.md).
+
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -570,3 +580,18 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.69 (code 390): Locate individual missing saved Stack files, open one local media URI from Files, browse Library by artist/album/folder, continue individual long videos, export a Stack to WAV, and choose fullscreen audio or subtitles. SOURCE_ONLY in the public release ledger.
 - 1.22.70 (code 391): Require explicit review before the safe-sync helper merges a PR; pin the reviewed head SHA, check current required CI, and add a read-only repository doctor plus offline integration tests. No playback or media-quality changes. SOURCE_ONLY; no 1.22.70 APK was built or verified in this commit.
 - 1.22.71 (code 392): Read hidden working-file metadata literally so PowerShell can audit Git's dotfiles on Linux. Keep unreadable files as failures and report only an opaque path ID and exception type. Preserve synthetic checks for redacted findings and APK entry scanning. Consolidate workspace documentation without app behavior changes. SOURCE_ONLY; no APK was built or replaced.
+- 1.22.72 (code 393): Confirm Stack picture timing against distinctive cuts in three sections. When the pictures correspond but their timing is approximate, Review offers a per-track choice that is off by default. Unmatched tracks keep their existing timing. Sound alignment, playback quality and previous APKs are unchanged. SOURCE_ONLY; not a published release.
+- 1.22.73 (code 394): Apply accepted Stack timings to attached video tiles as well as audio. Repair a stale selected tile when the saved timing is already correct, without restarting audio or seeking unselected tiles to a new offset. Preserve the picture and sound matchers, native playback, and normal drift cooldown. SOURCE_ONLY; not a published release.
+- 1.22.74 (code 395): Precompute future audio waveforms only while charging. Stop hidden or paused progress timers, the idle Stack heartbeat and paused periodic position saves. Preserve on-demand cached waveforms, paused seeks, the active 50 ms Stack clock and full-quality playback. SOURCE_ONLY; phone energy savings and public release are separate gates.
+- 1.22.75 (code 396): Add per-track Left, Stereo and Right placement to the Stack mixer. Preserve original stereo, sample precision, timing maps and native video. Persist placement in saved Stacks and stereo WAV export. SOURCE_ONLY; no public release.
+- 1.22.76 (code 397): Compare each Stack companion with a fresh primary clock reading. Ignore comparisons interrupted by a stall; retain saved offset, rate, pitch and native media quality. SOURCE_ONLY; no public release.
+- 1.22.77 (code 398): Isolate a timed-out Stack companion and recheck its mapped clock before rejoin. SOURCE_ONLY; no public APK replacement.
+- 1.22.78 (code 399): Time Stack late entry between sparse player reports using native presentation samples. Keep the failed 1.22.77 device evidence. SOURCE_ONLY.
+- 1.22.79 (code 400): Correct the diagnostic tag for release lint and observe both output clocks during an opt-in rejoin trace. No public release or change to saved offsets.
+- 1.22.80 (code 401): Steer visible silent Stack tiles to the selected timing instead of copying a different player's audio correction. SOURCE_ONLY; do not infer acoustic alignment from matching pictures.
+- 1.22.81 (code 402): Test one seekable, live audio stream for Stack in opt-in builds. SOURCE_ONLY; public playback stays on the existing path pending mixed-output acceptance.
+- 1.22.82 (code 403): Keep the live Stack trial out of initial map restoration. Enter only after Review so analysis can read companion durations. SOURCE_ONLY.
+- 1.22.83 (code 404): Allow bounded sub-millisecond clock fits on the private live Stack stream; anchor at each seek and retain separate playback for larger corrections. SOURCE_ONLY.
+- 1.22.84 (code 405): Align secondary Android icon actions and fit the regular Now Playing toolbar to its touch targets. Keep the center pull lane and fullscreen contrast. SOURCE_ONLY.
+- 1.22.85 (code 406): Move the visible expanded pull grip into the tested center of the toolbar and place the DEV label under it. SOURCE_ONLY.
+- 0.22.85 (code 407): Start Android beta numbering. Keep the original package, previous signed files and increasing install codes. Order archived downloads by ledger code. SOURCE_ONLY.

@@ -1,6 +1,7 @@
 package com.local.listentomusic.ui.components
 
 import android.content.Context
+import android.os.PowerManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.RippleDrawable
@@ -19,6 +20,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import com.local.listentomusic.R
 import com.local.listentomusic.model.MiniWindowMetrics
+import com.local.listentomusic.playback.progressClockNeeded
 import com.local.listentomusic.playback.playbackRequested
 import com.local.listentomusic.playback.togglePlayback
 import androidx.compose.ui.graphics.toArgb
@@ -70,16 +72,20 @@ class CompactPlayerView(context: Context) : FrameLayout(context) {
     private var paletteBackground = Color.rgb(22, 30, 28)
     private var detached = false
     private var expanded = false
+    private var screenOn = false
     var onOpen: () -> Unit = {}
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) { refresh() }
     }
-    private val ticker = object : Runnable {
-        override fun run() {
-            val p = player ?: return
-            progress.progress = if (p.duration > 0) ((p.currentPosition.toDouble() / p.duration) * 1000).toInt().coerceIn(0, 1000) else 0
-            postDelayed(this, 250)
-        }
+    private val ticker = Runnable { updateProgressClock() }
+
+    private fun updateProgressClock() {
+        val p = player ?: return
+        removeCallbacks(ticker)
+        val visible = !detached && !expanded && isAttachedToWindow && isShown && windowVisibility == View.VISIBLE
+        if (!visible || !screenOn) return
+        progress.progress = if (p.duration > 0) ((p.currentPosition.toDouble() / p.duration) * 1000).toInt().coerceIn(0, 1000) else 0
+        if (progressClockNeeded(visible, screenOn, p.isPlaying)) postDelayed(ticker, 250)
     }
     init {
         setBackgroundColor(Color.rgb(22, 30, 28))
@@ -211,8 +217,6 @@ class CompactPlayerView(context: Context) : FrameLayout(context) {
         listOf(title, toggle, progress).forEach {
             it.visibility = if (value) View.GONE else View.VISIBLE
         }
-        removeCallbacks(ticker)
-        if (!value && player != null) post(ticker)
         updateDetachedLayout()
         refresh()
     }
@@ -237,13 +241,13 @@ class CompactPlayerView(context: Context) : FrameLayout(context) {
             player = value
             value?.addListener(listener)
             removeCallbacks(ticker)
-            if (value != null && !detached) post(ticker)
         }
         appearanceSettings?.let(::appearance)
         refresh()
     }
     private fun refresh() {
         val p = player ?: return
+        updateProgressClock()
         updateVideoAccent()
         title.text = p.mediaMetadata.title ?: p.currentMediaItem?.mediaId?.substringAfterLast('/')
         previous.isEnabled = p.hasPreviousMediaItem()
@@ -292,10 +296,24 @@ class CompactPlayerView(context: Context) : FrameLayout(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        screenOn = context.getSystemService(PowerManager::class.java)?.isInteractive == true
+        updateProgressClock()
         updateVideoThemeSubscription()
     }
 
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        updateProgressClock()
+    }
+
+    override fun onScreenStateChanged(screenState: Int) {
+        super.onScreenStateChanged(screenState)
+        screenOn = screenState == View.SCREEN_STATE_ON
+        updateProgressClock()
+    }
+
     override fun onDetachedFromWindow() {
+        removeCallbacks(ticker)
         videoThemeJob?.cancel()
         videoThemeJob = null
         VideoThemeColors.release(this)

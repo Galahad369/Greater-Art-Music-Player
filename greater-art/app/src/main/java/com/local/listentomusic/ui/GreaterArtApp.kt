@@ -596,7 +596,9 @@ fun GreaterArtApp(
             if (settings.developerMode) {
                 DiagnosticsLayer {
                 // The real clock is collected only in this diagnostics leaf.
-                val playback by viewModel.playback.collectAsStateWithLifecycle()
+                val playback by viewModel.displayedPlayback.collectAsStateWithLifecycle(
+                    initialValue = remember(viewModel) { viewModel.playback.value },
+                )
                 // Counter updates invalidate this child composition, not the whole
                 // Library/player. DEV must not turn a cache load into app-root churn.
                 val thumbnailStats by viewModel.thumbnailStats.collectAsStateWithLifecycle()

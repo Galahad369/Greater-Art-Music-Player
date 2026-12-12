@@ -176,7 +176,7 @@ internal class SharedClockPcmPrototype(context: Context, private val host: PcmPr
     }
     private fun voiceLevels(tracks: List<StackSlot>, formats: List<PcmSpec>): List<PcmVoice> =
         tracks.mapIndexed { i, slot -> PcmVoice(formats[i].rate,
-            slot.alignmentOffsetUs ?: slot.offsetMs * 1000.0, slot.volume, slot.muted, slot.solo) }
+            slot.alignmentOffsetUs ?: slot.offsetMs * 1000.0, slot.volume, slot.muted, slot.solo, slot.side) }
     private fun clockFrame(): Long = output?.let {
         runClock.position(it.playbackHeadPosition).coerceAtMost(duration)
     } ?: frame
@@ -242,7 +242,9 @@ internal class SharedClockPcmPrototype(context: Context, private val host: PcmPr
                             val window = windows[i]
                             check((last - first + 1) * 2 <= window.size) { "PCM window exceeds native-rate bound" }
                             windowStarts[i] = first
-                            lanes[i].copyStereoWindow(first, (last - first + 1).toInt(), window)
+                            val length = (last - first + 1).toInt()
+                            lanes[i].copyStereoWindow(first, length, window)
+                            placeStackSamples(window, length, levels[i].side)
                         }
                         currentCoroutineContext().ensureActive()
                         val mixStart = System.nanoTime()

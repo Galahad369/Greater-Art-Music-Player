@@ -44,6 +44,8 @@ Wider search (±30 s)|擴大搜尋（±30 秒）|検索範囲を広げる（±30
 Quick scan reached its time limit|快速搜尋已達時間上限|クイック検索が制限時間に達しました|Zeitlimit der Schnellsuche erreicht|Temps limite de la recherche rapide atteint
 Suggested offsets|建議偏移|推奨オフセット|Vorgeschlagene Versätze|Décalages proposés
 Review offsets|檢視偏移|オフセットを確認|Versätze prüfen|Vérifier les décalages
+The pictures match, but one offset cannot line up every cut.|畫面相符，但無法用同一個偏移對齊每次切換。|映像は一致しますが、一つのオフセットではすべてのカットをそろえられません。|Die Bilder stimmen überein, aber nicht jeder Schnitt lässt sich mit demselben Versatz ausrichten.|Les images correspondent, mais un seul décalage ne peut pas aligner toutes les coupes.
+Include approximate timing|採用近似時間|おおよそのタイミングを使う|Ungefähren Versatz übernehmen|Inclure le décalage approximatif
 Apply alignment|套用對齊|位置合わせを適用|Ausrichtung anwenden|Appliquer l’alignement
 Manual offset|手動偏移|手動オフセット|Manueller Versatz|Décalage manuel
 Offset (ms)|偏移（毫秒）|オフセット（ms）|Versatz (ms)|Décalage (ms)

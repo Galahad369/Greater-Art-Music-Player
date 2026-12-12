@@ -1,5 +1,7 @@
 package com.local.listentomusic.playback
 
+import com.local.listentomusic.model.StackAudioSide
+
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -31,6 +33,7 @@ internal fun stackWavHeader(rate: Int, frames: Long): ByteBuffer {
 /** Reads native PCM at the saved offset before the pitch-preserving rate adjustment. */
 private class ExportLane(scope: CoroutineScope, context: Context, slot: StackSlot,
     private val spec: PcmSpec, outputRate: Int, private val gain: Double) {
+    private val side = slot.side
     private val voice = PcmVoice(spec.rate, slot.alignmentOffsetUs ?: slot.offsetMs * 1000.0)
     private val tempo = FloatPcmTempo(spec.rate, slot.alignmentScale.toFloat(), 1f, outputRate)
     private val stream = StackPcmStream(scope, slot.file, spec, voice.wholeOffsetFrame.coerceAtLeast(0), context)
@@ -64,6 +67,7 @@ private class ExportLane(scope: CoroutineScope, context: Context, slot: StackSlo
                 native[2 * i + 1] = (right / voice.delayWeightSum).toFloat()
             }
         }
+        placeStackSamples(native, count, side)
         cursor += count
         return count
     }

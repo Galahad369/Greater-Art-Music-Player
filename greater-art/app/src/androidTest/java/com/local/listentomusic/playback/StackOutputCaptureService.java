@@ -43,11 +43,14 @@ public final class StackOutputCaptureService extends Service {
             AudioPlaybackCaptureConfiguration capture = new AudioPlaybackCaptureConfiguration.Builder(projection)
                 .addMatchingUid(target).addMatchingUsage(AudioAttributes.USAGE_MEDIA)
                 .addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN).build();
-            int rate = 44100;
+            // Keep the existing mono timing protocol. Stereo is an explicit speaker-placement test.
+            int channels = intent.getBooleanExtra("stereo", false) ? 2 : 1;
+            int channelMask = channels == 2 ? AudioFormat.CHANNEL_IN_STEREO : AudioFormat.CHANNEL_IN_MONO;
+            int rate = channels == 2 ? 48000 : 44100;
             AudioFormat format = new AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_IN_MONO).build();
+                .setChannelMask(channelMask).build();
             AudioRecord audio = new AudioRecord.Builder().setAudioFormat(format).setAudioPlaybackCaptureConfig(capture)
-                .setBufferSizeInBytes(Math.max(16384, AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT) * 4)).build();
+                .setBufferSizeInBytes(Math.max(16384, AudioRecord.getMinBufferSize(rate, channelMask, AudioFormat.ENCODING_PCM_16BIT) * 4)).build();
             if (audio.getState() != AudioRecord.STATE_INITIALIZED) { audio.release(); throw new IllegalStateException("Uninitialized capture"); }
             recorder = audio;
             String requested = intent.getStringExtra("name");
@@ -66,8 +69,8 @@ public final class StackOutputCaptureService extends Service {
                     sendBroadcast(new Intent("com.local.listentomusic.test.STACK_CAPTURE_STARTED")
                         .setPackage("com.local.listentomusic").putExtra("name", name));
                     if (callback != null) callback.send(0, new Bundle());
-                    while (active.get() && count < rate * 70 && SystemClock.elapsedRealtime() < end) {
-                        int read = audio.read(samples, 0, Math.min(samples.length, rate * 70 - count));
+                    while (active.get() && count < rate * channels * 70 && SystemClock.elapsedRealtime() < end) {
+                        int read = audio.read(samples, 0, Math.min(samples.length, rate * channels * 70 - count));
                         if (read <= 0) throw new IllegalStateException("Audio capture read=" + read);
                         bytes.clear(); for (int i = 0; i < read; i++) bytes.putShort(samples[i]);
                         file.write(bytes.array(), 0, read * 2); count += read;
@@ -75,8 +78,8 @@ public final class StackOutputCaptureService extends Service {
                     int size = count * 2;
                     ByteBuffer header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
                     header.put("RIFF".getBytes()).putInt(size + 36).put("WAVEfmt ".getBytes())
-                        .putInt(16).putShort((short)1).putShort((short)1).putInt(rate).putInt(rate * 2)
-                        .putShort((short)2).putShort((short)16).put("data".getBytes()).putInt(size);
+                        .putInt(16).putShort((short)1).putShort((short)channels).putInt(rate).putInt(rate * channels * 2)
+                        .putShort((short)(channels * 2)).putShort((short)16).put("data".getBytes()).putInt(size);
                     file.seek(0); file.write(header.array());
                     Log.i("GreaterArtOutputCapture", "DONE samples=" + count + " file=" + destination);
                 } catch (Exception failure) {

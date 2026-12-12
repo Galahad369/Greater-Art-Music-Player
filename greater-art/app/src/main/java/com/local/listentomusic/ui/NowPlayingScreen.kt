@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -52,6 +53,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -198,6 +200,7 @@ import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.LocalLyrics
 import com.local.listentomusic.sleepTimerOptions
+import com.local.listentomusic.ui.components.GaIconAction
 import com.local.listentomusic.ui.components.ambientBackdrop
 import com.local.listentomusic.ui.components.adaptiveAmbientBackdrop
 import com.local.listentomusic.ui.theme.GaControl
@@ -207,6 +210,7 @@ import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.GaVideoOverlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -1448,14 +1452,17 @@ private fun AudioPlayer(
     onLocateCurrent: () -> Unit,
     modifier: Modifier,
 ) {
-    var waveformLoading by remember(playback.currentPath) { mutableStateOf(true) }
+    val waveformLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var waveformLoading by remember(playback.currentPath, waveformLifecycle) { mutableStateOf(true) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val waveform by produceState<FloatArray?>(null, playback.currentPath) {
+    val waveform by produceState<FloatArray?>(null, playback.currentPath, waveformLifecycle) {
         value = null
-        // Playback and artwork get the first frame; stale requests are cancelled by
-        // produceState when the user skips rapidly.
-        value = playback.currentPath?.let { onLoadWaveform(it) }
-        waveformLoading = false
+        waveformLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (waveformLoading) {
+                value = playback.currentPath?.let { onLoadWaveform(it) }
+                waveformLoading = false
+            }
+        }
     }
     BoxWithConstraints(
         modifier = modifier,
@@ -1785,7 +1792,7 @@ private fun NowPlayingQueue(
     val onScrollBounds = LocalQueueScrollBounds.current
     val scrollArea = Modifier.fillMaxSize().onGloballyPositioned { onScrollBounds(it.boundsInWindow()) }
     var query by rememberSaveable { mutableStateOf("") }
-    val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
+    val actionTint = MaterialTheme.colorScheme.secondary
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchOpen) {
@@ -1847,15 +1854,13 @@ private fun NowPlayingQueue(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Dedicated targets on opposite ends minimize accidental Locate/Close taps.
-            IconButton(
+            GaIconAction(
+                Icons.Rounded.MyLocation, uiText(language, "Locate current song", "定位當前播放"),
                 onClick = { query = ""; onLocateCurrent() },
-                colors = actionColors,
+                tint = actionTint,
                 enabled = !locked && (stack.active || currentQueueIndex in queue.indices),
-                modifier = Modifier.size(GaControl.touchTarget)
-                    .inspectElement("LOCATE_CURRENT_BUTTON", "Reveal and locate the playing song"),
-            ) {
-                Icon(Icons.Rounded.MyLocation, uiText(language, "Locate current song", "定位當前播放"))
-            }
+                modifier = Modifier.inspectElement("LOCATE_CURRENT_BUTTON", "Reveal and locate the playing song"),
+            )
             Spacer(Modifier.width(4.dp))
             OutlinedTextField(
                 enabled = !locked,
@@ -1866,19 +1871,15 @@ private fun NowPlayingQueue(
                 placeholder = { Text(uiText(language, "Search current queue", "搜尋目前播放佇列")) },
             )
             Spacer(Modifier.width(4.dp))
-            IconButton(
+            GaIconAction(
+                Icons.Rounded.Clear,
+                uiText(language, if (query.isNotEmpty()) "Clear search" else "Close search",
+                    if (query.isNotEmpty()) "清除搜尋" else "關閉搜尋"),
                 onClick = { if (query.isNotEmpty()) query = "" else onCloseSearch() },
                 enabled = !locked,
-                colors = actionColors,
-                modifier = Modifier.size(GaControl.touchTarget)
-                    .inspectElement("QUEUE_SEARCH_CLEAR_CLOSE", "Clear the filter or close search"),
-            ) {
-                Icon(
-                    Icons.Rounded.Clear,
-                    uiText(language, if (query.isNotEmpty()) "Clear search" else "Close search",
-                        if (query.isNotEmpty()) "清除搜尋" else "關閉搜尋"),
-                )
-            }
+                tint = actionTint,
+                modifier = Modifier.inspectElement("QUEUE_SEARCH_CLEAR_CLOSE", "Clear the filter or close search"),
+            )
         }
         if (lyrics != null) {
             SyncedLyricsPanel(
@@ -1947,8 +1948,7 @@ private fun NowPlayingQueue(
                         label = "queue-actions-reveal",
                     )
                     val density = LocalDensity.current
-                    val actionSize = 48.dp
-                    val actionWidth = actionSize
+                    val actionWidth = GaControl.touchTarget
                     val actionWidthPx = with(density) { actionWidth.toPx() }
                     val rowShape = RoundedCornerShape(GaRadius.control)
                     Box(
@@ -1961,14 +1961,15 @@ private fun NowPlayingQueue(
                             )
                             .inspectElement("NOW_PLAYING_QUEUE_ROW", file.name),
                     ) {
-                        IconButton(
+                        GaIconAction(
+                            Icons.AutoMirrored.Rounded.PlaylistAdd, uiText(language, "Add to list", "加入列表"),
                             onClick = {
                                 openActionsKey = null
                                 onAddQueueItemToList(file)
                             },
                             enabled = !locked && actionsOpen,
-                            colors = actionColors,
-                            modifier = Modifier.align(Alignment.CenterEnd).size(actionSize)
+                            tint = actionTint,
+                            modifier = Modifier.align(Alignment.CenterEnd)
                                 .drawWithContent content@{
                                     // The underlay never moves. Reveal only the strip exposed
                                     // by the translated foreground so transparent rows cannot
@@ -1978,13 +1979,7 @@ private fun NowPlayingQueue(
                                     }
                                 }
                                 .inspectElement("QUEUE_ADD_TO_LIST", "Add ${file.name} to a song list"),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                uiText(language, "Add to list", "加入列表"),
-                                Modifier.size(22.dp),
-                            )
-                        }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .graphicsLayer { translationX = -actionWidthPx * revealProgress }
@@ -2030,24 +2025,23 @@ private fun NowPlayingQueue(
                                         .background(MaterialTheme.colorScheme.secondary),
                                 )
                             }
-                            IconButton(
+                            GaIconAction(
+                                Icons.Rounded.MoreVert, uiText(language, "Actions", "操作"),
                                 onClick = { openActionsKey = if (actionsOpen) null else entry.stableKey },
                                 enabled = !locked,
-                                colors = actionColors,
-                                modifier = Modifier.size(GaControl.touchTarget).inspectElement("QUEUE_MORE_BUTTON", "Actions for ${file.name}"),
-                            ) {
-                                Icon(Icons.Rounded.MoreVert, uiText(language, "Actions", "操作"))
-                            }
+                                tint = actionTint,
+                                modifier = Modifier.inspectElement("QUEUE_MORE_BUTTON", "Actions for ${file.name}"),
+                            )
                             if (editableQueue) {
-                                IconButton(onClick = { onMoveQueueItem(index, index - 1) }, enabled = !locked && index > 0, colors = actionColors) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, uiText(language, "Move up", "上移"))
-                                }
-                                IconButton(onClick = { onMoveQueueItem(index, index + 1) }, enabled = !locked && index < queue.lastIndex, colors = actionColors) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, uiText(language, "Move down", "下移"))
-                                }
-                                IconButton(onClick = { onRemoveQueueItem(index) }, enabled = !locked && queue.size > 1, colors = actionColors) {
-                                    Icon(Icons.Rounded.RemoveCircleOutline, uiText(language, "Remove", "移除"))
-                                }
+                                GaIconAction(Icons.Rounded.KeyboardArrowUp, uiText(language, "Move up", "上移"),
+                                    onClick = { onMoveQueueItem(index, index - 1) },
+                                    enabled = !locked && index > 0, tint = actionTint)
+                                GaIconAction(Icons.Rounded.KeyboardArrowDown, uiText(language, "Move down", "下移"),
+                                    onClick = { onMoveQueueItem(index, index + 1) },
+                                    enabled = !locked && index < queue.lastIndex, tint = actionTint)
+                                GaIconAction(Icons.Rounded.RemoveCircleOutline, uiText(language, "Remove", "移除"),
+                                    onClick = { onRemoveQueueItem(index) },
+                                    enabled = !locked && queue.size > 1, tint = actionTint)
                             }
                         }
                     }
@@ -2749,8 +2743,10 @@ internal fun NowPlayingTopBar(
         val compact = slots < essentialSlots
         val oneColumn = slots < 2
         val shape = RoundedCornerShape(GaRadius.chrome)
+        // Only fullscreen needs space around the contrast plate over the video.
+        val rowHeight = if (fullscreen) 52.dp else GaControl.touchTarget
         val chrome = Modifier.fillMaxWidth()
-            .padding(horizontal = outerPadding, vertical = 6.dp)
+            .padding(horizontal = outerPadding, vertical = if (fullscreen) 6.dp else 0.dp)
             .then(if (overlay) {
                 Modifier.clip(shape)
                     .background(backgroundColor)
@@ -2818,7 +2814,7 @@ internal fun NowPlayingTopBar(
                         if (locked) "Unlock player controls" else "Lock player controls",
                         if (locked) "解鎖播放器控制" else "鎖定播放器控制"),
                     foreground = foregroundColor,
-                videoOverlay = overlay,
+                    videoOverlay = overlay,
                     inspectorId = "PLAYER_LOCK_BUTTON",
                     inspectorDescription = if (locked)
                         "Unlock Now Playing controls" else "Lock Now Playing controls",
@@ -2922,37 +2918,30 @@ internal fun NowPlayingTopBar(
             val right = listOf(lockSlot, fullscreenButton, closeButton)
             val touchPx = with(density) { GaControl.touchTarget.roundToPx() }
             val handlePx = with(density) { com.local.listentomusic.playback.EXPANDED_PULL_HANDLE_WIDTH_DP.dp.roundToPx() }
-            // The actual drag gesture occupies the centered 72dp lane through
-            // the first 52dp of this toolbar. Keep all 48dp actions outside it.
-            // Distribute each three-action side symmetrically; six perfectly
-            // uniform centers would overlap the pull gesture on phone widths.
+            // Keep a clear center lane, even when each side wraps independently.
+            // Allow a taller center label at large font scales, without shrinking its target.
             if (constraints.maxWidth < insetPx * 2 + touchPx * 2 + handlePx) {
                 Column(chrome, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(52.dp).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),
+                        contentAlignment = Alignment.TopCenter) {
                         LocalToolbarCenter.current()
                     }
                     (left + right).forEach { it() }
                 }
             } else {
-                val gapPx = handlePx
-                val perSide = ((constraints.maxWidth - insetPx * 2 - gapPx) / 2 / touchPx).coerceIn(1, 3)
-                Row(chrome, verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        left.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
-                        }
-                    }
-                    Box(Modifier.width(with(density) { gapPx.toDp() })
-                        .height(52.dp * ((3 + perSide - 1) / perSide)).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                val perSide = ((constraints.maxWidth - insetPx * 2 - handlePx) / 2 / touchPx).coerceIn(1, 3)
+                val rows = (left.size + perSide - 1) / perSide
+                Row(chrome, verticalAlignment = Alignment.CenterVertically) {
+                    ToolbarSide(left, perSide)
+                    Box(
+                        Modifier.width(with(density) { handlePx.toDp() })
+                            .heightIn(min = with(density) { (touchPx * rows).toDp() })
+                            .testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
                         LocalToolbarCenter.current()
                     }
-                    Column(Modifier.weight(1f)) {
-                        right.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
-                        }
-                    }
+                    ToolbarSide(right, perSide)
                 }
             }
         } else if (compact) {
@@ -2968,17 +2957,17 @@ internal fun NowPlayingTopBar(
                     closeButton()
                     frameModeButton()
                 } else {
-                    Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically,
+                    Row(Modifier.height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
                         rotateButton()
                         lockSlot()
                     }
-                    Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically,
+                    Row(Modifier.height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
                         fullscreenButton()
                         closeButton()
                     }
-                    if (canToggleFrame) Row(Modifier.height(52.dp),
+                    if (canToggleFrame) Row(Modifier.height(rowHeight),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
                         frameModeButton()
@@ -2986,7 +2975,7 @@ internal fun NowPlayingTopBar(
                 }
             }
         } else {
-            Row(chrome.height(52.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(chrome.height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 speedButton()
                 tracksButton()
@@ -2999,6 +2988,19 @@ internal fun NowPlayingTopBar(
                 fullscreenButton()
                 closeButton()
             }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ToolbarSide(actions: List<@Composable () -> Unit>, perRow: Int) {
+    Column(Modifier.weight(1f)) {
+        actions.chunked(perRow).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().height(GaControl.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) { row.forEach { it() } }
         }
     }
 }

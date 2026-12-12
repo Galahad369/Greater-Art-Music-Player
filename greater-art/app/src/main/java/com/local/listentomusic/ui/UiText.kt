@@ -62,6 +62,11 @@ private val cantonese = mapOf(
 // Bundled offline translations. Keys deliberately match the existing English copy
 // so old English/Traditional Chinese call sites keep their established behavior.
 private val translations: Map<String, List<String>> = """
+Audio position|音の位置|Klangposition|Position du son
+Left|左|Links|Gauche
+Stereo|ステレオ|Stereo|Stéréo
+Right|右|Rechts|Droite
+This format keeps its original channels.|この形式では元のチャンネルを使用します。|Dieses Format behält seine ursprünglichen Kanäle bei.|Ce format conserve ses canaux d’origine.
 Allow floating player|フローティングプレーヤーを許可|Schwebenden Player erlauben|Autoriser le lecteur flottant
 Enable Display over other apps to use the Library mini-player and Now Playing window. You can keep listening without it.|「他のアプリの上に表示」を許可すると、ライブラリのミニプレーヤーと再生画面を使えます。許可しなくても音声は再生できます。|Aktiviere „Über anderen Apps einblenden“, um den Mini-Player und das Wiedergabefenster zu nutzen. Ohne diese Erlaubnis kannst du weiter Musik hören.|Activez « Afficher par-dessus les autres applications » pour utiliser le mini-lecteur et la fenêtre de lecture. Vous pouvez continuer à écouter sans cette autorisation.
 Open permission settings|権限設定を開く|Berechtigungseinstellungen öffnen|Ouvrir les autorisations
