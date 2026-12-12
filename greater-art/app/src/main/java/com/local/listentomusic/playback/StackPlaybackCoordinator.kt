@@ -136,9 +136,15 @@ internal class StackPlaybackCoordinator(
     private var liveMix = false
     private var levelRefresh: Job? = null
 
-    private fun useLiveMix(): Boolean =
-        BuildConfig.STACK_LIVE_OUTPUT && slots.size >= 2 &&
-            slots.all { it.error == null && it.alignmentScale == 1.0 }
+    private fun useLiveMix(): Boolean {
+        if (!BuildConfig.STACK_LIVE_OUTPUT || slots.size < 2) return false
+        val primary = slots.firstOrNull { it.file.path == primaryPath } ?: return false
+        val durationUs = knownDuration(primary.file) * 1000.0
+        return slots.all { slot ->
+            slot.error == null && stackLiveAnchorUs(slot.alignmentOffsetUs ?: slot.offsetMs * 1000.0,
+                slot.alignmentScale, durationUs, 0.0) != null
+        }
+    }
 
     private fun replaceMix(shared: Boolean, atMs: Long = position()) {
         val primary = slots.firstOrNull { it.file.path == primaryPath } ?: return

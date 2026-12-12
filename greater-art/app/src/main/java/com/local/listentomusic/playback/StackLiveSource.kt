@@ -24,7 +24,7 @@ import kotlin.math.floor
 /** A private in-process URI. Only this MediaSource has its factory; no file, provider or grant. */
 internal fun stackLiveSource(context: Context, slots: List<StackSlot>, primary: String): MediaSource {
     val leader = slots.single { it.file.path == primary }
-    require(slots.size in 2..StackPlayback.MAX_TRACKS && slots.all { it.alignmentScale == 1.0 && it.error == null })
+    require(slots.size in 2..StackPlayback.MAX_TRACKS && slots.none { it.error != null })
     val original = DefaultMediaSourceFactory(context, DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true))
         .createMediaSource(leader.file.toMediaItem())
     // Keep the original media ID, native video and subtitles. Never select the lead audio twice.
@@ -59,9 +59,13 @@ private class StackLiveSource(
             val available = StackLiveMix.HEADER + end * 8 - dataSpec.position
             require(available >= 0)
             remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) available else minOf(available, dataSpec.length)
-            val voices = slots.mapIndexed { i, s -> PcmVoice(specs[i].rate, s.alignmentOffsetUs ?: s.offsetMs * 1000.0,
-                s.volume, s.muted, s.solo, s.side) }
             val first = StackLiveMix.firstFrame(dataSpec.position)
+            // Check the decoded length too: catalog duration can be rounded or stale.
+            val voices = slots.mapIndexed { i, s ->
+                val anchor = requireNotNull(stackLiveAnchorUs(s.alignmentOffsetUs ?: s.offsetMs * 1000.0,
+                    s.alignmentScale, end * 1e6 / rate, first * 1e6 / rate))
+                PcmVoice(specs[i].rate, anchor, s.volume, s.muted, s.solo, s.side)
+            }
             val work = CoroutineScope(Dispatchers.IO)
             scope = work
             val lanes = slots.mapIndexed { i, slot ->

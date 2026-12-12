@@ -6,6 +6,22 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
+ * Keep the original samples and pitch for clock fits too small to require stretching.
+ * Anchor each open at its exact mapped time. Only admit a fit if the largest possible
+ * deviation over the ENTIRE primary is below 1 ms, even with no further seeks.
+ * This is a playback decision, never a change to the saved fit or the matcher.
+ */
+internal fun stackLiveAnchorUs(offsetUs: Double, scale: Double, durationUs: Double, atUs: Double): Double? {
+    if (offsetUs !in -30_000_000.0..30_000_000.0) return null
+    if (scale == 1.0) return offsetUs
+    if (!durationUs.isFinite() || durationUs <= 0.0 || atUs !in 0.0..durationUs) return null
+    val drift = scale - 1.0
+    if (kotlin.math.abs(drift) >= .0001 || kotlin.math.abs(drift) * durationUs >= 1000.0) return null
+    if (offsetUs + drift * durationUs !in -30_000_000.0..30_000_000.0) return null
+    return offsetUs + drift * atUs
+}
+
+/**
  * One seekable float stereo stream. The reader can stop in the middle of a sample.
  * Only the output frame selects source samples; decoder speed is not a clock.
  */
