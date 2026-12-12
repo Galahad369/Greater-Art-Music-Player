@@ -195,8 +195,10 @@ object StackPlayback {
     fun pause() { transportRevision++; pauseCommand?.invoke() }
     fun seek(positionMs: Long) { transportRevision++; seekCommand?.invoke(positionMs) }
     fun setLoop(enabled: Boolean) { loopCommand?.invoke(enabled) }
-    internal var alignmentsCommand: ((Map<String, StackAlignment>) -> Unit)? = null
-    fun setAlignments(alignments: Map<String, StackAlignment>) { alignmentsCommand?.invoke(alignments) }
+    internal var alignmentsCommand: ((Map<String, StackAlignment>, Boolean) -> Unit)? = null
+    fun setAlignments(alignments: Map<String, StackAlignment>, fromReview: Boolean = false) {
+        alignmentsCommand?.invoke(alignments, fromReview)
+    }
     fun setOffsets(offsets: Map<String, Long>) { offsetsCommand?.invoke(offsets) }
     fun setOffset(path: String, offsetMs: Long) = setOffsets(mapOf(path to offsetMs))
     fun stop() { transportRevision++; stopCommand?.invoke() }

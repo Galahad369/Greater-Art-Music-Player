@@ -146,7 +146,7 @@ object StackAlignmentController {
             discard()
             return
         }
-        StackPlayback.setAlignments(selected)
+        StackPlayback.setAlignments(selected, fromReview = true)
         mutable.value = pending.copy(proposal = emptyMap(), applied = true, appliedTimings = selected, matched = selected.size)
     }
 

@@ -702,7 +702,7 @@ internal class StackPlaybackCoordinator(
         setAlignments(offsets.mapValues { StackAlignment(it.value, 1.0, true) })
     }
 
-    fun setAlignments(alignments: Map<String, StackAlignment>) {
+    fun setAlignments(alignments: Map<String, StackAlignment>, fromReview: Boolean = false) {
         if (!active) return
         val changed = mutableSetOf<String>()
         val reviewed = mutableSetOf<String>()
@@ -727,7 +727,10 @@ internal class StackPlaybackCoordinator(
         val unchangedTiles = voices.filter {
             it.videoPreview != null && it.file.path in reviewed && it.file.path !in changed
         }
-        val tryLive = reviewed.isNotEmpty() && useLiveMix()
+        // Play together restores a map (including zeros) before the players resolve
+        // track lengths. Stopping them then makes the very first scan see empty files.
+        // Only Review starts a shared stream; manual edits can update an existing one.
+        val tryLive = (fromReview || liveMix) && reviewed.isNotEmpty() && useLiveMix()
         if (changed.isEmpty() && unchangedTiles.isEmpty() && (!tryLive || liveMix)) return
         val master = position()
         val nowMs = SystemClock.elapsedRealtime()
