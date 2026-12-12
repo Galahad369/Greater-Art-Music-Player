@@ -16,7 +16,17 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.85 (code 406)**
+Current source: **0.22.85 (code 407)**
+Allowed series transition: **1.22.85 -> 0.22.85**
+
+Android is in **beta**. Every new APK uses a `0.x.y` versionName until
+the owner explicitly starts the Google Play launch. Reserve `1.x` for that
+launch. The next normal change is 0.22.86 / 408. Compare Android builds by
+versionCode, never by the displayed name. Do not reset the counter at launch.
+At launch, update the beta build check and record the exact series transition.
+Earlier 1.x builds were previews, not a Google Play launch. Preserve their
+original manifest names, signatures, hashes and links in the [archive](releases/README.md).
+
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -584,3 +594,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.83 (code 404): Allow bounded sub-millisecond clock fits on the private live Stack stream; anchor at each seek and retain separate playback for larger corrections. SOURCE_ONLY.
 - 1.22.84 (code 405): Align secondary Android icon actions and fit the regular Now Playing toolbar to its touch targets. Keep the center pull lane and fullscreen contrast. SOURCE_ONLY.
 - 1.22.85 (code 406): Move the visible expanded pull grip into the tested center of the toolbar and place the DEV label under it. SOURCE_ONLY.
+- 0.22.85 (code 407): Start Android beta numbering. Keep the original package, previous signed files and increasing install codes. Order archived downloads by ledger code. SOURCE_ONLY.

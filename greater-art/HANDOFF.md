@@ -10,6 +10,10 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.22.85 / code 407 — Android beta, SOURCE_ONLY.** This is a new build of the 48 dp toolbar revision, not a renamed 406 APK. All new Android builds use 0.x until the owner starts the Google Play launch. Keep increasing versionCode, including at launch. Order the [preview archive](releases/README.md) by ledger code, not the displayed name. Local build and test records: `output/runs/2026-12-13-android-beta/`. Private signing does not authorize a public update. Keep Stack live output off by default.
+
+### Prior builds and test evidence
+
 - **1.22.85 / code 406 — SOURCE_ONLY.** A55 API 36 intercepted a drag from the old grip at y=143 px and opened Android's shade. Drawing the line on the controls' centerline puts it inside the working pull area. DEV retains a full touch target with the label below the line. Test by dragging from the actual rendered line, with DEV on and off. Leave Android gestures, native media quality and playback unchanged. Local evidence: `output/runs/2026-12-13-player-toolbar/`.
 
 - **1.22.84 / code 405 — SOURCE_ONLY.** Normal Now Playing no longer inherits the fullscreen plate’s 6 dp margins and 52 dp row. Its 48 dp controls now set the row height. The expanded toolbar still reserves 72 dp in the middle, wraps both sides on narrow screens, and only adds clearance if DEV is present. Keep the fullscreen contrast plate separate. Use `GaIconAction` (22 dp icon, 48 dp target) for secondary actions; prominent playback and selected Lock remain distinct. No engine or trial flag change. Local build and UI evidence: `output/runs/2026-12-13-player-toolbar/`.
@@ -51,7 +55,7 @@ Start here for current source, build status and the next checks. The [full earli
 - **1.22.70 / code 391 — SOURCE_ONLY, PR #254.** The safe-sync helper requires review of the exact PR head before merge. Local release preflight stopped because JDK 21 was unavailable. No 1.22.70 APK was built.
 - **1.22.69 / code 390 — private A55 candidate.** The exact file passed saved-Stack relink and cancel, opening a single Android Files item, artist/album/folder browsing, long-video resume, two-source WAV export, and fullscreen audio/subtitle selection on the `GreaterArt_A55_API36` emulator. Its maintenance signer does not match the approved public signer. The full JVM suite was not rerun after the Library folder-browse test repair. Emulator smoke and WAV export do not prove phone behavior or six-take acoustic sync.
 
-The following fields are for the original public release, not the newer source or maintenance candidate.
+The following machine-readable fields identify the last verified archived preview, not a Google Play launch or the current beta.
 
 **Current version:** `1.21.93 (code 316)`
 **Latest APK:** `releases/GreaterArt-1.21.93.apk` (5,478,717 bytes; SHA-256 `cee3f50632cdf186a1b58304c195378c1917284f20ce04d354c3549ab180f6cc`). [Download](releases/GreaterArt-1.21.93.apk) · [Exact release receipt](docs/RELEASE_1.21.93.md).
