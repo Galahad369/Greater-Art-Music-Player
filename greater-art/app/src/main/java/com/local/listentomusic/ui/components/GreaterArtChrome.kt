@@ -1,17 +1,16 @@
 package com.local.listentomusic.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,11 +43,13 @@ internal fun GaIconAction(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier
-            .size(GaControl.touchTarget)
-            .background(containerColor, CircleShape),
+        modifier = modifier.size(GaControl.touchTarget),
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = containerColor,
+            contentColor = tint,
+        ),
     ) {
-        Icon(icon, contentDescription, Modifier.size(iconSize), tint = tint)
+        Icon(icon, contentDescription, Modifier.size(iconSize))
     }
 }
 

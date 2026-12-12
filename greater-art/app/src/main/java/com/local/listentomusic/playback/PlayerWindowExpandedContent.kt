@@ -45,6 +45,8 @@ import com.local.listentomusic.ui.NowPlayingScreen
 import com.local.listentomusic.ui.UiInspectorHost
 import com.local.listentomusic.ui.UiInspectorState
 import com.local.listentomusic.ui.inspectElement
+import com.local.listentomusic.ui.theme.GaControl
+import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.MediaAdaptiveTheme
 import com.local.listentomusic.ui.uiText
 import com.local.listentomusic.ui.components.VideoSurfaceOwner
@@ -214,9 +216,9 @@ internal fun PlayerWindowExpandedContent(
                                 onToolbarBoundsChanged = { toolbarBottom = it.bottom },
                                 toolbarInputModifier = toolbarInput,
                                 toolbarCenterContent = {
-                                    if (settings.developerMode) Box(Modifier.fillMaxSize()) {
+                                    if (settings.developerMode) {
                                         DeveloperDiagnosticsBadge(diagnostics.warning.value, diagnostics::openPanel,
-                                            Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
+                                            Modifier.padding(top = GaSpacing.sm))
                                     }
                                 },
                             )
@@ -231,7 +233,7 @@ internal fun PlayerWindowExpandedContent(
                         Modifier
                             .align(Alignment.TopCenter)
                             .width(EXPANDED_PULL_HANDLE_WIDTH_DP.dp)
-                            .height(52.dp)
+                            .height(GaControl.touchTarget)
                             .inspectElement(
                                 "EXPANDED_MINI_PULL_HANDLE",
                                 "Pull down to reveal the page or app behind Now Playing",

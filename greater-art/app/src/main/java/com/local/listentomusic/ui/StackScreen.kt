@@ -63,7 +63,9 @@ import com.local.listentomusic.playback.StackSlot
 import com.local.listentomusic.playback.recommendStackTracks
 import com.local.listentomusic.playback.stackRebaseMappings
 import com.local.listentomusic.playback.hasSupportedAlignment
+import com.local.listentomusic.ui.components.GaIconAction
 import com.local.listentomusic.ui.components.LiquidMetalSurface
+import com.local.listentomusic.ui.theme.GaControl
 import com.local.listentomusic.ui.theme.GaRadius
 import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.gaChromeColor
@@ -208,16 +210,19 @@ fun StackScreen(
                 )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(
+            GaIconAction(
+                Icons.Rounded.FolderOpen, uiText(language, "Saved Stacks", "已儲存疊播"),
                 onClick = { savedOpen = true },
                 modifier = Modifier.inspectElement("STACK_SAVED_BUTTON", "Open saved simultaneous mixes"),
-            ) { Icon(Icons.Rounded.FolderOpen, uiText(language, "Saved Stacks", "已儲存疊播")) }
-            IconButton(
+            )
+            GaIconAction(
+                Icons.Rounded.Star, uiText(language, "Recommend tracks", "推薦歌曲"),
                 onClick = { recommendationsOpen = true },
                 enabled = canAdd && (displayed.isNotEmpty() || nowPlayingFile != null),
                 modifier = Modifier.inspectElement("STACK_RECOMMEND_BUTTON", "Offline local recommendations"),
-            ) { Icon(Icons.Rounded.Star, uiText(language, "Recommend tracks", "推薦歌曲")) }
-            IconButton(
+            )
+            GaIconAction(
+                Icons.Rounded.Save, uiText(language, "Save Stack", "儲存疊播"),
                 onClick = {
                     saveSnapshot = displayed.toList()
                     savePrimary = currentPrimary
@@ -226,7 +231,7 @@ fun StackScreen(
                 },
                 enabled = displayed.isNotEmpty(),
                 modifier = Modifier.inspectElement("STACK_SAVE_BUTTON", "Save this simultaneous mix, not the Library playlist"),
-            ) { Icon(Icons.Rounded.Save, uiText(language, "Save Stack", "儲存疊播")) }
+            )
             if (canAdd) {
                 FilledTonalButton(
                     onClick = { pickerOpen = true },
@@ -283,9 +288,11 @@ fun StackScreen(
                     }
                 }
                 if (!alignment.running) {
-                    IconButton(onClick = onOpenPlayer, modifier = Modifier.inspectElement("STACK_OPEN_PLAYER", "Open the primary video without replacing the mix")) {
-                        Icon(Icons.Rounded.OpenInFull, uiText(language, "Now Playing", "正在播放"), Modifier.size(26.dp))
-                    }
+                    GaIconAction(
+                        Icons.Rounded.OpenInFull, uiText(language, "Now Playing", "正在播放"),
+                        onClick = onOpenPlayer,
+                        modifier = Modifier.inspectElement("STACK_OPEN_PLAYER", "Open the primary video without replacing the mix"),
+                    )
                 }
             }
             if (alignProgress != null) Text(
@@ -487,13 +494,13 @@ fun StackScreen(
                         ) {
                             IconButton(
                                 onClick = { StackPlayback.setLoop(!session.loopEnabled) },
-                                modifier = Modifier.size(48.dp)
+                                modifier = Modifier.size(GaControl.touchTarget)
                                     .inspectElement("STACK_LOOP_BUTTON", if (session.loopEnabled) "Stack loop on" else "Stack loop off"),
                             ) {
                                 Icon(
                                     if (session.loopEnabled) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                                     uiText(language, "Loop whole Stack", "循環整個疊播"),
-                                    Modifier.size(26.dp),
+                                    Modifier.size(GaControl.icon),
                                     tint = if (session.loopEnabled) MaterialTheme.colorScheme.secondary
                                         else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                                 )
@@ -501,7 +508,7 @@ fun StackScreen(
                             IconButton(
                                 onClick = { if (session.playing) StackPlayback.pause() else StackPlayback.play() },
                                 enabled = alignProgress == null,
-                                modifier = Modifier.size(56.dp).inspectElement("STACK_MASTER_PLAY", "Play or pause every track"),
+                                modifier = Modifier.size(GaControl.hero).inspectElement("STACK_MASTER_PLAY", "Play or pause every track"),
                             ) {
                                 Icon(
                                     if (session.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -510,7 +517,7 @@ fun StackScreen(
                                         if (session.playing) "Pause Stack" else "Play Stack",
                                         if (session.playing) "暫停疊播" else "播放疊播",
                                     ),
-                                    Modifier.size(32.dp),
+                                    Modifier.size(GaControl.heroIcon),
                                 )
                             }
                             TextButton(onClick = { StackPlayback.stop() }) { Text(uiText(language, "Stop", "停止")) }
@@ -632,9 +639,10 @@ fun StackScreen(
                         ListItem(
                             headlineContent = { Text(saved.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(uiText(language, "${saved.tracks.size} tracks · simultaneous", "${saved.tracks.size} 首 · 同時播放")) },
-                            trailingContent = { IconButton(onClick = { deleteSaved = saved }) {
-                                Icon(Icons.Rounded.Delete, uiText(language, "Delete Stack", "刪除疊播"), tint = MaterialTheme.colorScheme.error)
-                            } },
+                            trailingContent = {
+                                GaIconAction(Icons.Rounded.Delete, uiText(language, "Delete Stack", "刪除疊播"),
+                                    onClick = { deleteSaved = saved }, tint = MaterialTheme.colorScheme.error)
+                            },
                             modifier = Modifier.clickable {
                                 inspectSavedId = saved.id
                                 savedOpen = false
@@ -801,14 +809,11 @@ private fun StackTrackRow(
                 Icon(Icons.Rounded.Star, uiText(language, "Primary visual", "主要畫面"), tint = MaterialTheme.colorScheme.primary)
             }
             if (onEditOffset != null) {
-                IconButton(onClick = onEditOffset,
-                    modifier = Modifier.inspectElement("STACK_MANUAL_OFFSET", slot.file.name)) {
-                    Icon(Icons.Rounded.Tune, uiText(language, "Manual offset", "手動偏移"))
-                }
+                GaIconAction(Icons.Rounded.Tune, uiText(language, "Manual offset", "手動偏移"),
+                    onClick = onEditOffset, modifier = Modifier.inspectElement("STACK_MANUAL_OFFSET", slot.file.name))
             }
-            IconButton(onClick = onRemove, modifier = Modifier.inspectElement("STACK_REMOVE_BUTTON", slot.file.name)) {
-                Icon(Icons.Rounded.Close, uiText(language, "Remove track", "移除歌曲"))
-            }
+            GaIconAction(Icons.Rounded.Close, uiText(language, "Remove track", "移除歌曲"),
+                onClick = onRemove, modifier = Modifier.inspectElement("STACK_REMOVE_BUTTON", slot.file.name))
         }
 
         if (expanded) {
@@ -933,7 +938,7 @@ private fun StackLibraryPicker(
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Rounded.Search, null) },
                         trailingIcon = if (query.isNotEmpty()) {
-                            { IconButton({ query = "" }) { Icon(Icons.Rounded.Clear, null) } }
+                            { GaIconAction(Icons.Rounded.Clear, uiText(language, "Clear search", "清除搜尋"), onClick = { query = "" }) }
                         } else null,
                         placeholder = { Text(uiText(language, "Type song, artist, or album", "輸入歌曲、歌手或專輯")) },
                         colors = OutlinedTextFieldDefaults.colors(

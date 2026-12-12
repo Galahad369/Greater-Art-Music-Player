@@ -233,7 +233,7 @@ internal fun UiInspectorHost(
                                     ?.setPrimaryClip(ClipData.newPlainText("Greater Art element", copied))
                             }) { Text(text("Copy")) }
                             IconButton(onClick = state::clearSelection, modifier = Modifier.size(GaControl.touchTarget)) {
-                                Icon(Icons.Rounded.Close, text("Close selection"))
+                                Icon(Icons.Rounded.Close, text("Close selection"), Modifier.size(GaControl.icon))
                             }
                         }
                     }
