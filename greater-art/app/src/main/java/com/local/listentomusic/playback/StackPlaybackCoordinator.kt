@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import com.local.listentomusic.BuildConfig
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.StackAudioSide
@@ -130,6 +131,57 @@ internal class StackPlaybackCoordinator(
     private var lastFailureReportMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private val gated: Boolean get() = gateDeadlineMs != 0L
+    // Only the opt-in Android test build may hand an applied timing to the shared stream.
+    // The existing player still owns the screen, audio focus, pitch, speed and session.
+    private var liveMix = false
+    private var levelRefresh: Job? = null
+
+    private fun useLiveMix(): Boolean =
+        BuildConfig.STACK_LIVE_OUTPUT && slots.size >= 2 &&
+            slots.all { it.error == null && it.alignmentScale == 1.0 }
+
+    private fun replaceMix(shared: Boolean, atMs: Long = position()) {
+        val primary = slots.firstOrNull { it.file.path == primaryPath } ?: return
+        levelRefresh?.cancel()
+        levelRefresh = null
+        gateDeadlineMs = 0L
+        primarySide.entryClock.requested = false
+        internalMainChange = true
+        try {
+            main.pause()
+            for (voice in voices) {
+                cancelEntryWake(voice)
+                stopEntryTrace(voice)
+                setVoiceReadyToPlay(voice, false)
+                // Never send the independent track to a second output at zero gain.
+                if (shared) voice.player.stop()
+            }
+            liveMix = shared
+            anchorMs = atMs
+            anchorTimeMs = SystemClock.elapsedRealtime()
+            primarySide.position = if (shared) StackAudioSide.STEREO else primary.side
+            if (shared) {
+                for (voice in voices) {
+                    seekAttachedVideo(voice, boundedSeek(voicePosition(voice.file, atMs), knownDuration(voice.file)), anchorTimeMs)
+                }
+                main.setMediaSource(stackLiveSource(context, slots.toList(), primary.file.path), atMs)
+            } else {
+                main.setMediaItem(primary.file.toMediaItem(), atMs)
+                for (voice in voices) {
+                    parkVoice(voice, atMs, anchorTimeMs, alwaysSeek = true)
+                    voice.player.prepare()
+                }
+            }
+            applyVolumes(sourceGain)
+            main.prepare()
+        } finally { internalMainChange = false }
+        if (playing) {
+            armStartGate(atMs)
+            tryOpenStartGate()
+        }
+        publish()
+    }
+
     val active: Boolean get() = slots.isNotEmpty()
     val primary: String? get() = primaryPath
     val changingMain: Boolean get() = internalMainChange
@@ -238,7 +290,7 @@ internal class StackPlaybackCoordinator(
             })
             preview.setMediaItem(voice.file.toMediaItem(), boundedSeek(voicePosition(voice.file, position()), knownDuration(voice.file)))
             preview.playbackParameters = main.playbackParameters.withSpeed(tileBaseSpeed(voice))
-            preview.playWhenReady = voice.player.playWhenReady && playing && !gated
+            preview.playWhenReady = tileShouldPlay(voice)
             preview.prepare()
             return preview
         } catch (failure: Exception) { preview.release(); throw failure }
@@ -268,11 +320,14 @@ internal class StackPlaybackCoordinator(
     private fun tileBaseSpeed(voice: Voice): Float =
         (main.playbackParameters.speed * (slots.firstOrNull { it.file.path == voice.file.path }?.alignmentScale ?: 1.0)).toFloat()
 
+    private fun tileShouldPlay(voice: Voice): Boolean = playing && !gated &&
+        if (liveMix) main.isPlaying && voiceInWindow(voice, position()) else voice.player.playWhenReady
+
     private fun syncVideo(voice: Voice, nowMs: Long) {
         val preview = voice.videoPreview ?: return
         if (nowMs - voice.lastVideoSyncMs < 250L) return
         voice.lastVideoSyncMs = nowMs
-        preview.playWhenReady = voice.player.playWhenReady && playing && !gated
+        preview.playWhenReady = tileShouldPlay(voice)
         val base = tileBaseSpeed(voice)
         val moving = preview.playWhenReady && main.isPlaying && preview.playbackState == Player.STATE_READY
         val before = SystemClock.elapsedRealtimeNanos()
@@ -432,6 +487,7 @@ internal class StackPlaybackCoordinator(
         armingGate = true
         try {
             setMainPlayWhenReady(false)
+            if (liveMix) return
             voices.toList().forEach { voice -> safePlayer {
                 cancelEntryWake(voice)
                 stopEntryTrace(voice)
@@ -450,7 +506,7 @@ internal class StackPlaybackCoordinator(
             return
         }
         val master = position()
-        val joining = voices.filter { voiceInWindow(it, master) }
+        val joining = if (liveMix) emptyList() else voices.filter { voiceInWindow(it, master) }
         val expired = SystemClock.elapsedRealtime() >= gateDeadlineMs
         if (!stackStartGateCanOpen(main.playbackState == Player.STATE_READY,
                 joining.all { it.player.playbackState == Player.STATE_READY }, expired)) return
@@ -498,7 +554,7 @@ internal class StackPlaybackCoordinator(
     }
 
     private fun syncVoices(batch: List<Voice>) {
-        if (batch.isEmpty()) return
+        if (liveMix || batch.isEmpty()) return
         // The session's end is shared. Read it once, outside the timed pair, not once per companion.
         val duration = sessionDuration()
         visitStackClockPairs(batch, SystemClock::elapsedRealtimeNanos, { position(duration) },
@@ -671,11 +727,16 @@ internal class StackPlaybackCoordinator(
         val unchangedTiles = voices.filter {
             it.videoPreview != null && it.file.path in reviewed && it.file.path !in changed
         }
-        if (changed.isEmpty() && unchangedTiles.isEmpty()) return
+        val tryLive = reviewed.isNotEmpty() && useLiveMix()
+        if (changed.isEmpty() && unchangedTiles.isEmpty() && (!tryLive || liveMix)) return
         val master = position()
         val nowMs = SystemClock.elapsedRealtime()
         unchangedTiles.forEach { voice ->
             seekAttachedVideo(voice, boundedSeek(voicePosition(voice.file, master), knownDuration(voice.file)), nowMs)
+        }
+        if (tryLive || liveMix) {
+            if (!liveMix || changed.isNotEmpty()) replaceMix(tryLive, master)
+            return
         }
         if (changed.isEmpty()) return
         if (playing) {
@@ -694,7 +755,9 @@ internal class StackPlaybackCoordinator(
     private fun knownDuration(file: MediaFile): Long {
         val live = if (file.path == primaryPath) main.duration
             else voices.firstOrNull { it.file.path == file.path }?.player?.duration ?: C.TIME_UNSET
-        return if (live > 0L && live != C.TIME_UNSET) live else file.durationMs.coerceAtLeast(0L)
+        if (live > 0L && live != C.TIME_UNSET) return live
+        if (liveMix) slots.firstOrNull { it.file.path == file.path && it.resolvedDurationMs > 0L }?.let { return it.resolvedDurationMs }
+        return file.durationMs.coerceAtLeast(0L)
     }
 
     private fun sessionDuration(): Long =
@@ -747,6 +810,7 @@ internal class StackPlaybackCoordinator(
     fun add(file: MediaFile): Boolean {
         if (released || !active || !canAddStackTrack(slots, file) || !valid(file)) return false
         val voice = createVoice(file) ?: return false
+        if (liveMix) replaceMix(false)
         val master = position()
         slots += StackSlot(file)
         voices += voice
@@ -763,6 +827,7 @@ internal class StackPlaybackCoordinator(
     fun remove(path: String) {
         val index = slots.indexOfFirst { it.file.path == path }
         if (index < 0) return
+        if (liveMix) replaceMix(false)
         if (slots.size == 1) { stop(clearMain = true); return }
         if (slots.size == 2) {
             val resume = playing
@@ -808,6 +873,7 @@ internal class StackPlaybackCoordinator(
         val rebased = stackRebaseMappings(slots, target)
         // Reject an unsupported rebase before touching players; never silently clamp a map.
         if (rebased.any { !it.hasSupportedAlignment() }) return false
+        if (liveMix) replaceMix(false, now)
         voices.toList().forEach { voice -> safePlayer { voice.player.pause() } }
         internalMainChange = true
         try {
@@ -844,7 +910,7 @@ internal class StackPlaybackCoordinator(
     fun setSide(path: String, side: StackAudioSide) {
         val route = if (path == primaryPath) primarySide else voices.firstOrNull { it.file.path == path }?.route ?: return
         if (!route.supported && side != StackAudioSide.STEREO) return
-        route.position = side
+        if (!liveMix || path != primaryPath) route.position = side
         edit(path) { it.copy(side = side) }
     }
     fun toggleMute(path: String) = edit(path) { it.copy(muted = !it.muted) }
@@ -853,6 +919,16 @@ internal class StackPlaybackCoordinator(
         val index = slots.indexOfFirst { it.file.path == path }
         if (index < 0) return
         slots[index] = change(slots[index])
+        if (liveMix) {
+            // Media3 can already have several seconds of the old mix in its queue.
+            // Coalesce slider moves and reopen once at the current playhead.
+            levelRefresh?.cancel()
+            levelRefresh = scope.launch {
+                delay(80L)
+                levelRefresh = null
+                if (liveMix) replaceMix(true)
+            }
+        }
         onLevelsChanged()
         publish()
     }
@@ -999,6 +1075,12 @@ internal class StackPlaybackCoordinator(
 
     fun onPrimaryError(error: PlaybackException? = null) {
         if (!active) return
+        if (liveMix) {
+            // A failing companion read is not proof the leader's video is bad.
+            Log.w(STACK_REJOIN_TAG, "Returning to individual streams after live mix failure", error)
+            replaceMix(false)
+            return
+        }
         if (error != null) com.local.listentomusic.diagnostics.CrashReports.recordRecoverable("stack-primary", error)
         val failedPath = primaryPath
         // Native decoder allocation may fail while several decorative lanes exist.
@@ -1059,6 +1141,11 @@ internal class StackPlaybackCoordinator(
     fun applyVolumes(mainBaseGain: Float) {
         sourceGain = mainBaseGain
         if (!active) return
+        if (liveMix) {
+            // Per-track gain and placement were applied once in the shared stream.
+            main.volume = sourceGain
+            return
+        }
         val solo = slots.any { it.solo && !it.muted && it.error == null }
         val audibleCount = stackAudibleTrackCount(slots)
         main.volume = (slots.firstOrNull { it.file.path == primaryPath }
@@ -1097,6 +1184,12 @@ internal class StackPlaybackCoordinator(
     fun stop(clearMain: Boolean) {
         primarySide.entryClock.requested = false
         if (!active) return
+        levelRefresh?.cancel()
+        levelRefresh = null
+        val restore = if (liveMix && !clearMain && main.currentMediaItem?.mediaId == primaryPath)
+            slots.firstOrNull { it.file.path == primaryPath }?.file else null
+        val resumeAt = if (restore != null) position() else 0L
+        liveMix = false
         primarySide.position = null
         videoRecoveryToken = null
         videoRecoveryJob?.cancel(); videoRecoveryJob = null
@@ -1114,6 +1207,10 @@ internal class StackPlaybackCoordinator(
         dying.forEach(::releaseVoice)
         safePlayer {
             if (clearMain) main.stop()
+            if (restore != null) {
+                main.setMediaItem(restore.toMediaItem(), resumeAt)
+                main.prepare()
+            }
             main.repeatMode = previousRepeat
             main.shuffleModeEnabled = previousShuffle
         }
@@ -1137,7 +1234,9 @@ internal class StackPlaybackCoordinator(
             }
         }
         val healthy = slots.filter { it.error == null }.mapTo(mutableSetOf()) { it.file.path }
-        val running = (if (main.isPlaying && primaryPath in healthy) 1 else 0) +
+        val running = if (liveMix) {
+            if (!main.isPlaying) 0 else 1 + voices.count { voiceInWindow(it, position()) }
+        } else (if (main.isPlaying && primaryPath in healthy) 1 else 0) +
             voices.count { it.player.isPlaying && it.file.path in healthy }
         val drift = voices.filter { it.player.isPlaying && it.hasDrift }.maxOfOrNull { kotlin.math.abs(it.driftEma).toLong() } ?: 0L
         StackPlayback.publish(StackSession(slots.toList(), primaryPath, position(), sessionDuration(), playing, loopEnabled,
@@ -1181,7 +1280,7 @@ internal class StackPlaybackCoordinator(
                             .maxByOrNull { stackTimelineEnd(it, knownDuration(it.file)) }
                         if (nextVisual == null || !setPrimary(nextVisual.file.path)) pause()
                     }
-                    if (playing && !gated && main.isPlaying) {
+                    if (playing && !gated && !liveMix && main.isPlaying) {
                         val master = position()
                         val nowMs = SystemClock.elapsedRealtime()
                         val stalled = voices.any { voice ->
