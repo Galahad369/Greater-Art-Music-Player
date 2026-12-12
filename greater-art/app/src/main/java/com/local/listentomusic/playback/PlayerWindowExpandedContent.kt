@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -216,39 +216,36 @@ internal fun PlayerWindowExpandedContent(
                                 onToolbarBoundsChanged = { toolbarBottom = it.bottom },
                                 toolbarInputModifier = toolbarInput,
                                 toolbarCenterContent = {
-                                    if (settings.developerMode) {
-                                        DeveloperDiagnosticsBadge(diagnostics.warning.value, diagnostics::openPanel,
-                                            Modifier.padding(top = GaSpacing.sm))
+                                    // A drag starting just under the status bar can open the
+                                    // notification shade. Draw the grip on the actions' centerline.
+                                    Box(
+                                        Modifier.width(EXPANDED_PULL_HANDLE_WIDTH_DP.dp)
+                                            .heightIn(min = GaControl.touchTarget)
+                                            .inspectElement(
+                                                "EXPANDED_MINI_PULL_HANDLE",
+                                                "Pull down to reveal the page or app behind Now Playing",
+                                            ),
+                                        contentAlignment = Alignment.TopCenter,
+                                    ) {
+                                        if (settings.developerMode) {
+                                            DeveloperDiagnosticsBadge(
+                                                diagnostics.warning.value,
+                                                diagnostics::openPanel,
+                                                belowPullHandle = true,
+                                            )
+                                        }
+                                        Box(
+                                            Modifier.padding(top = GaControl.touchTarget / 2 - GaSpacing.micro)
+                                                .size(width = 64.dp, height = GaSpacing.xs)
+                                                .background(
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                                                    RoundedCornerShape(999.dp),
+                                                ),
+                                        )
                                     }
                                 },
                             )
                         }
-                    }
-                }
-
-                // Visual handle only. Its parent toolbar owns drag recognition;
-                // this layer must not intercept the buttons underneath it.
-                if (!fullscreen) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .width(EXPANDED_PULL_HANDLE_WIDTH_DP.dp)
-                            .height(GaControl.touchTarget)
-                            .inspectElement(
-                                "EXPANDED_MINI_PULL_HANDLE",
-                                "Pull down to reveal the page or app behind Now Playing",
-                            ),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Box(
-                            Modifier
-                                .padding(top = 2.dp)
-                                .size(width = 64.dp, height = 4.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
-                                    RoundedCornerShape(999.dp),
-                                ),
-                        )
                     }
                 }
             }

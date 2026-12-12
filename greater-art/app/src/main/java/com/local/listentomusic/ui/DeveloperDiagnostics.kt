@@ -50,18 +50,28 @@ internal class DeveloperDiagnosticsState {
 }
 
 @Composable
-internal fun DeveloperDiagnosticsBadge(warning: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DeveloperDiagnosticsBadge(
+    warning: Boolean,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    belowPullHandle: Boolean = false,
+) {
     val colors = inspectorThemeColors(MaterialTheme.colorScheme)
     val accent = if (warning) colors.error else colors.accent
     Surface(
         onClick = onOpen,
         modifier = modifier.sizeIn(minWidth = GaControl.touchTarget, minHeight = GaControl.touchTarget)
             .inspectElement("DEVELOPER_BUTTON", "Opens local diagnostics and element inspector"),
-        shape = RoundedCornerShape(GaRadius.compact), color = colors.surface,
-        border = BorderStroke(1.dp, accent.copy(alpha = .9f)),
+        shape = RoundedCornerShape(GaRadius.compact),
+        color = if (belowPullHandle) Color.Transparent else colors.surface,
+        border = if (belowPullHandle) null else BorderStroke(1.dp, accent.copy(alpha = .9f)),
     ) {
+        // Only the label sits below the grip. The full target remains tappable.
+        val labelPadding = if (belowPullHandle)
+            PaddingValues(top = GaControl.touchTarget / 2 + GaSpacing.xs, bottom = GaSpacing.micro)
+        else PaddingValues(horizontal = 9.dp, vertical = 5.dp)
         Text(if (warning) "DEV!" else "DEV",
-            Modifier.padding(horizontal = 9.dp, vertical = 5.dp).wrapContentHeight(Alignment.CenterVertically),
+            Modifier.padding(labelPadding).wrapContentHeight(Alignment.CenterVertically),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = accent,
             fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.labelSmall)

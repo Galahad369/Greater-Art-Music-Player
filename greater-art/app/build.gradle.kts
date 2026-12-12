@@ -11,8 +11,8 @@ android {
         applicationId = "com.local.listentomusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 405
-        versionName = "1.22.84"
+        versionCode = 406
+        versionName = "1.22.85"
         // Only an explicit local -P opts into the live-output trial, never a saved user property.
         buildConfigField("boolean", "STACK_LIVE_OUTPUT", (gradle.startParameter.projectProperties["stackLiveOutput"] == "true").toString())
         buildConfigField("boolean", "STACK_PCM_PROTOTYPE", (providers.gradleProperty("stackPcmPrototype").orNull == "true").toString())

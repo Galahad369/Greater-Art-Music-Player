@@ -2919,7 +2919,7 @@ internal fun NowPlayingTopBar(
             val touchPx = with(density) { GaControl.touchTarget.roundToPx() }
             val handlePx = with(density) { com.local.listentomusic.playback.EXPANDED_PULL_HANDLE_WIDTH_DP.dp.roundToPx() }
             // Keep a clear center lane, even when each side wraps independently.
-            // Only a visible DEV button needs extra clearance below the handle.
+            // Allow a taller center label at large font scales, without shrinking its target.
             if (constraints.maxWidth < insetPx * 2 + touchPx * 2 + handlePx) {
                 Column(chrome, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().heightIn(min = rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),

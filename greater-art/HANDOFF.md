@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **1.22.85 / code 406 — SOURCE_ONLY.** A55 API 36 intercepted a drag from the old grip at y=143 px and opened Android's shade. Drawing the line on the controls' centerline puts it inside the working pull area. DEV retains a full touch target with the label below the line. Test by dragging from the actual rendered line, with DEV on and off. Leave Android gestures, native media quality and playback unchanged. Local evidence: `output/runs/2026-12-13-player-toolbar/`.
+
 - **1.22.84 / code 405 — SOURCE_ONLY.** Normal Now Playing no longer inherits the fullscreen plate’s 6 dp margins and 52 dp row. Its 48 dp controls now set the row height. The expanded toolbar still reserves 72 dp in the middle, wraps both sides on narrow screens, and only adds clearance if DEV is present. Keep the fullscreen contrast plate separate. Use `GaIconAction` (22 dp icon, 48 dp target) for secondary actions; prominent playback and selected Lock remain distinct. No engine or trial flag change. Local build and UI evidence: `output/runs/2026-12-13-player-toolbar/`.
 
 - **1.22.83 / code 404 — SOURCE_ONLY.** Private one-clock playback can use a tiny speed fit if its entire effect over the primary is below 1 ms. Map every open, including seeks, to the fitted time; keep native pitch and speed between opens. Decline larger corrections. Do not remove the bound or change the saved fit.

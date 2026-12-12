@@ -8,7 +8,7 @@ Greater Art is a local-first Android audio and video player. This repository con
 
 > **Vibe-coded disclosure:** Greater Art was built through iterative work with AI coding agents. Human direction, product decisions, device feedback, and acceptance guide the work; substantial code and documentation are AI-assisted.
 
-- Latest Android source: **1.22.84 (code 405) — SOURCE_ONLY**. Now Playing has a slimmer toolbar and shared action sizes. The private Stack trial remains off by default. See the [Android handoff](greater-art/HANDOFF.md) for acceptance limits.
+- Latest Android source: **1.22.85 (code 406) — SOURCE_ONLY**. Now Playing has a slimmer toolbar and shared action sizes. The private Stack trial remains off by default. See the [Android handoff](greater-art/HANDOFF.md) for acceptance limits.
 - The retained [1.22.33 disabled PCM experiment](greater-art/docs/STACK_PCM_KERNEL_1.22.33.md) remains disabled. Its incomplete high-resolution/function gates and the full six-take backing/output goal remain open.
 - [Later acceptance checkpoint](greater-art/docs/STACK_ALIGNMENT_ACCEPTANCE_1.22.33.md): current A55 picture Quick/Wide regressions pass. A different clean-reference sound experiment passes 18 known numeric controls but fails a stronger independent-region check and the six-original target. Earlier actual-mix gain failures remain. No production adoption, full backing or release acceptance.
 - Verified repository download: [GreaterArt-1.21.93.apk](greater-art/releases/GreaterArt-1.21.93.apk), code 316. [Release receipt and verification limits](greater-art/docs/RELEASE_1.21.93.md).
