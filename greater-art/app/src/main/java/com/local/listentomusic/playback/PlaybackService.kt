@@ -292,6 +292,18 @@ class PlaybackService : MediaLibraryService() {
             override fun onEvents(player: Player, events: Player.Events) {
                 PlaybackWidget.update(this@PlaybackService, player.mediaMetadata.title?.toString() ?: "Greater Art", playbackRequested(player), widgetArtwork)
                 val item = player.currentMediaItem
+                if (!stackCoordinator.active && player.playWhenReady &&
+                    (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) || events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)) &&
+                    StackQueueNavigation.isReturnPoint(item)) {
+                    // Let the transition finish before replacing the timeline. A later skip wins.
+                    serviceScope.launch(Dispatchers.Main) {
+                        if (!stackCoordinator.active && player.playWhenReady &&
+                            StackQueueNavigation.isReturnPoint(player.currentMediaItem) &&
+                            !StackQueueNavigation.resume(player)) {
+                            android.util.Log.w("GreaterArt", "Could not restore Stack; keeping primary playback")
+                        }
+                    }
+                }
                 if (stackCoordinator.active || item == null || item.mediaMetadata.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO) {
                     recordingDuration = null
                 } else if (player.duration > 0) {

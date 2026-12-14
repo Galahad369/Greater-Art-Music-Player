@@ -79,6 +79,7 @@ fun StackScreen(
     onDeleteStack: (String) -> Unit,
     onLocateStackFile: suspend (String, String, android.net.Uri) -> Boolean,
     onOpenPlayer: () -> Unit,
+    onStartStack: (com.local.listentomusic.playback.StackSession) -> Boolean,
 ) {
     val session by StackPlayback.state.collectAsStateWithLifecycle()
     val context = LocalContext.current.applicationContext
@@ -505,18 +506,11 @@ fun StackScreen(
                         Button(
                             enabled = staged.size >= 2,
                             onClick = {
-                                val primary = draftPrimary
-                                val ordered = staged.sortedBy { if (it.path == primary) 0 else 1 }
-                                if (StackPlayback.start(ordered)) {
-                                    displayed.forEach { slot ->
-                                        StackPlayback.setVolume(slot.file.path, slot.volume)
-                                        if (slot.muted) StackPlayback.toggleMute(slot.file.path)
-                                        if (slot.solo) StackPlayback.toggleSolo(slot.file.path)
-                                    }
-                                    StackPlayback.setLoop(stagedPreset?.loopEnabled ?: STACK_LOOP_DEFAULT)
-                                    StackPlayback.setAlignments(displayed.associate { it.file.path to
-                                        com.local.listentomusic.playback.StackAlignment(it.offsetMs, 1.0, true,
-                                            timeScale = it.alignmentScale, offsetUs = it.alignmentOffsetUs ?: it.offsetMs * 1000.0) })
+                                val mix = com.local.listentomusic.playback.StackSession(
+                                    slots = displayed, primaryPath = draftPrimary,
+                                    loopEnabled = stagedPreset?.loopEnabled ?: STACK_LOOP_DEFAULT,
+                                )
+                                if (onStartStack(mix)) {
                                     error = null
                                 } else {
                                     error = uiText(language, "Could not start these files on this device", "這部裝置無法播放這些檔案")

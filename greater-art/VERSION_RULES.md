@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **1.22.71 (code 392)**
+Current source: **0.23.6 (code 424)**
 Allowed consumed transition: **1.22.54 (code 375) -> 1.22.57 (code 378)**
 
 Draft PR #247 consumed 1.22.55/code 376 and 1.22.56/code 377 in
@@ -140,6 +140,10 @@ Allowed consumed transition: **1.15.39 (code 169) -> 1.15.41 (code 171)**
 Allowed consumed transition: **1.15.39 (code 169) -> 1.15.42 (code 172)**
 Allowed consumed transition: **1.15.47 (code 177) -> 1.15.51 (code 181)**
 Allowed consumed transition: **1.15.52 (code 182) -> 1.15.54 (code 184)**
+
+Allowed consumed transition: **1.22.71 (code 392) -> 0.23.6 (code 424)**
+
+Reserved side-branch ledger (not releases): codex/android-beta-0.22.85 consumed 1.22.72–1.22.85 (codes 393–406), 0.22.85–0.22.96 (407–418), and 0.23.1–0.23.5 (419–423), in order. The isolated UI branch also used 0.23.4 (422). Integrate its queue work with a fresh beta identity; do not reuse any of these codes. Android remains on 0.x until public launch.
 
 ## Non-negotiable rules
 
@@ -570,3 +574,4 @@ Previous baseline: 1.13.26 (code 115).
 - 1.22.69 (code 390): Locate individual missing saved Stack files, open one local media URI from Files, browse Library by artist/album/folder, continue individual long videos, export a Stack to WAV, and choose fullscreen audio or subtitles. SOURCE_ONLY in the public release ledger.
 - 1.22.70 (code 391): Require explicit review before the safe-sync helper merges a PR; pin the reviewed head SHA, check current required CI, and add a read-only repository doctor plus offline integration tests. No playback or media-quality changes. SOURCE_ONLY; no 1.22.70 APK was built or verified in this commit.
 - 1.22.71 (code 392): Read hidden working-file metadata literally so PowerShell can audit Git's dotfiles on Linux. Keep unreadable files as failures and report only an opaque path ID and exception type. Preserve synthetic checks for redacted findings and APK entry scanning. Consolidate workspace documentation without app behavior changes. SOURCE_ONLY; no APK was built or replaced.
+- 0.23.6 (code 424): Keep a Stack in the full Now Playing queue, skip companions on Previous/Next and flatten the player layout. Android beta, SOURCE_ONLY.
