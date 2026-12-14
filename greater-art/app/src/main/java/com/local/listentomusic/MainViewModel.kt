@@ -38,6 +38,9 @@ import com.local.listentomusic.model.loadLocalLyrics
 import com.local.listentomusic.playback.PlaybackService
 import com.local.listentomusic.playback.PlaybackConnection
 import com.local.listentomusic.playback.QueueStartOrder
+import com.local.listentomusic.playback.StackQueue
+import com.local.listentomusic.playback.StackQueueNavigation
+import com.local.listentomusic.playback.StackSession
 import com.local.listentomusic.playback.isActiveListSelection
 import com.local.listentomusic.playback.playListSelection
 import com.local.listentomusic.playback.playbackRequested
@@ -304,7 +307,13 @@ class MainViewModel internal constructor(
 
     init {
         viewModelScope.launch {
+            var previousQueue: StackQueue? = null
             com.local.listentomusic.playback.StackPlayback.state.collect {
+                val current = StackQueueNavigation.active
+                if (previousQueue !== current) {
+                    previousQueue = current
+                    syncPlaybackQueue()
+                }
                 _controller.value?.let(::publishPlayback)
             }
         }
@@ -544,7 +553,7 @@ class MainViewModel internal constructor(
 
     /** Every normal queue replacement exits Stack first and shares one startup path. */
     private fun startNormalQueue(player: Player, queue: List<MediaFile>, index: Int, positionMs: Long, revision: Long,
-        clearRecordingOnStart: Boolean = false) {
+        clearRecordingOnStart: Boolean = false, leaving: StackQueue? = null) {
         val selected = queue.getOrNull(index) ?: return
         normalQueueRequest?.cancel()
         val stackRevision = com.local.listentomusic.playback.StackPlayback.transportRevision
@@ -558,12 +567,18 @@ class MainViewModel internal constructor(
                 showActionError("File unavailable. Rescan or select its folder again.", "檔案無法使用。請重新掃描或選擇資料夾。")
                 return@launch
             }
+            if (leaving != null && leaving !== StackQueueNavigation.active) return@launch
+            val items = queue.mapTo(ArrayList(queue.size)) { it.toMediaItem() }
+            if (leaving != null) {
+                items[leaving.index] = StackQueueNavigation.park(leaving,
+                    com.local.listentomusic.playback.StackPlayback.state.value, items[leaving.index])
+            } else StackQueueNavigation.forget()
             com.local.listentomusic.playback.StackPlayback.stop()
             expandRestoredQueue = false
             com.local.listentomusic.playback.PlaybackDiagnostics.requestedAtMs = android.os.SystemClock.elapsedRealtime()
             com.local.listentomusic.playback.PlaybackDiagnostics.firstFrameDelayMs = null
             lastPlaybackError = null
-            player.setMediaItems(queue.map(MediaFile::toMediaItem), index, positionMs.coerceAtLeast(0L))
+            player.setMediaItems(items, index, positionMs.coerceAtLeast(0L))
             player.playWhenReady = true
             player.prepare()
             if (clearRecordingOnStart) {
@@ -609,8 +624,22 @@ class MainViewModel internal constructor(
         }
     }
 
+    fun startStack(mix: StackSession): Boolean {
+        if (mix.slots.size < 2) return false
+        // Capture the complete list, not the current text filter or the Stack picker.
+        val source = if (orderedFiles.any { it.path == mix.primaryPath }) orderedFiles
+            else _stackFiles.value.ifEmpty { orderedFiles }
+        return StackQueueNavigation.start(mix, StackQueue.create(source, mix))
+    }
+
     fun playQueueItem(index: Int) {
         val player = _controller.value ?: return
+        val group = StackQueueNavigation.active
+        if (group != null) {
+            if (index in group.files.indices && index != group.index)
+                startNormalQueue(player, group.files, index, 0L, QueueStartOrder.advance(), leaving = group)
+            return
+        }
         if (index !in 0 until player.mediaItemCount) return
         playListSelection(index, player.currentMediaItemIndex, playbackRequested(player)) {
             QueueStartOrder.advance()
@@ -662,7 +691,10 @@ class MainViewModel internal constructor(
     }
 
     fun next() {
-        if (com.local.listentomusic.playback.StackPlayback.state.value.active) return
+        if (com.local.listentomusic.playback.StackPlayback.state.value.active) {
+            playQueueItem(_playback.value.currentQueueIndex + 1)
+            return
+        }
         _controller.value?.let {
             QueueStartOrder.advance()
             it.seekToNextMediaItem()
@@ -671,7 +703,7 @@ class MainViewModel internal constructor(
 
     fun previous() {
         if (com.local.listentomusic.playback.StackPlayback.state.value.active) {
-            com.local.listentomusic.playback.StackPlayback.seek(0L)
+            playQueueItem(_playback.value.currentQueueIndex - 1)
             return
         }
         _controller.value?.let {
@@ -1263,6 +1295,7 @@ class MainViewModel internal constructor(
     private fun publishPlayback(player: Player) {
         if (player is MediaController && !player.isConnected) return
         val stack = com.local.listentomusic.playback.StackPlayback.state.value.takeIf { it.active }
+        val group = StackQueueNavigation.active
         val item = player.currentMediaItem
         val path = stack?.primaryPath ?: item?.mediaId?.takeIf { it.isNotBlank() }
         val mediaKind = stack?.slots?.firstOrNull { it.file.path == path }?.file?.kind
@@ -1299,7 +1332,7 @@ class MainViewModel internal constructor(
         val next = PlaybackUiState(
             connected = true,
             currentPath = path,
-            currentQueueIndex = if (stack == null && player.currentMediaItemIndex in 0 until player.mediaItemCount) {
+            currentQueueIndex = group?.index ?: if (stack == null && player.currentMediaItemIndex in 0 until player.mediaItemCount) {
                 player.currentMediaItemIndex
             } else -1,
             title = orderedFiles.firstOrNull { it.path == path }?.name ?: player.mediaMetadata.title?.toString()
@@ -1312,8 +1345,8 @@ class MainViewModel internal constructor(
             repeatMode = if (stack == null) player.repeatMode
                 else if (stack.loopEnabled) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF,
             shuffleEnabled = if (stack == null) player.shuffleModeEnabled else false,
-            hasNext = player.hasNextMediaItem(),
-            hasPrevious = player.hasPreviousMediaItem() || player.currentPosition > 0,
+            hasNext = group?.let { it.index < it.files.lastIndex } ?: player.hasNextMediaItem(),
+            hasPrevious = group?.let { it.index > 0 } ?: (player.hasPreviousMediaItem() || player.currentPosition > 0),
             videoAspectRatio = videoAspectRatio,
             videoWidth = videoSize.width,
             videoHeight = videoSize.height,
@@ -1403,6 +1436,10 @@ class MainViewModel internal constructor(
     }
 
     private fun syncPlaybackQueue() {
+        StackQueueNavigation.active?.let {
+            _queue.value = it.files
+            return
+        }
         val player = _controller.value
         if (player == null || player.mediaItemCount == 0) { _queue.value = orderedFiles; return }
         val byId = (_queue.value + scannedFiles + orderedFiles).associateBy { it.path }

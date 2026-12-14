@@ -16,6 +16,9 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Transition
@@ -140,7 +143,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
+import androidx.compose.runtime.derivedStateOf
+import com.local.listentomusic.ui.components.GaIconAction
+import com.local.listentomusic.playback.StackPlayback
+import com.local.listentomusic.playback.StackSession
+import com.local.listentomusic.playback.stackMappedPosition
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -391,6 +398,7 @@ internal fun sideDoubleTapSeeks(
 private val LocalFloatingMode = androidx.compose.runtime.compositionLocalOf { FloatingWindowMode.MINI_WINDOW }
 private val LocalFloatingModeChange = androidx.compose.runtime.compositionLocalOf<(FloatingWindowMode) -> Unit> { {} }
 private val LocalPlayerLocked = androidx.compose.runtime.compositionLocalOf { false }
+private val LocalQuietQueue = androidx.compose.runtime.compositionLocalOf { false }
 private val LocalToolbarCenter = androidx.compose.runtime.compositionLocalOf<@Composable () -> Unit> { {} }
 private val LocalQueueScrollBounds = androidx.compose.runtime.compositionLocalOf<(androidx.compose.ui.geometry.Rect) -> Unit> { {} }
 
@@ -538,7 +546,7 @@ fun NowPlayingScreen(
 
         var playerRootBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
         var normalToolbarBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-        val powerSaving = com.local.listentomusic.ui.components.ambientSystemConstraints().second
+        val (reducedMotion, powerSaving) = com.local.listentomusic.ui.components.ambientSystemConstraints()
         val noticeGapPx = with(LocalDensity.current) { GaSpacing.sm.roundToPx() }
 
         // The Library wallpaper is independent from the player. Adaptive keeps its
@@ -615,6 +623,7 @@ fun NowPlayingScreen(
 
         androidx.compose.runtime.CompositionLocalProvider(
             LocalPlayerLocked provides controlsLocked,
+            LocalQuietQueue provides (powerSaving || reducedMotion),
             LocalQueueScrollBounds provides reportQueueScrollBounds,
         ) {
         Box(Modifier.fillMaxSize().then(backdrop)
@@ -1470,14 +1479,8 @@ private fun AudioPlayer(
             modifier = Modifier
                 .padding(vertical = 6.dp)
                 .size(artSize)
-                .shadow(4.dp, artworkShape, clip = false)
                 .clip(artworkShape)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = NOW_PLAYING_ART_STAGE_ALPHA))
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = NOW_PLAYING_AMBIENT_OUTLINE_ALPHA),
-                    artworkShape,
-                )
                 .pointerInput(seekOffsetMs, playback.currentPath) {
                     var lastSeekSide: SeekSide? = null
                     var lastSeekTapMs = 0L
@@ -1533,11 +1536,11 @@ private fun AudioPlayer(
         }
         val playbackContent: @Composable (Modifier) -> Unit = { bodyModifier ->
         Column(
-            modifier = bodyModifier
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 0.dp),
+            modifier = bodyModifier.padding(top = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.fillMaxWidth().testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics()) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics()) {
             CurrentMediaHeader(
                 playback = playback,
                 mediaFile = queue.getOrNull(playback.currentQueueIndex)
@@ -1557,7 +1560,6 @@ private fun AudioPlayer(
                 SecondaryControlRow(playback, onSleepTimer, sleepTimer)
             }
             PlaybackError(playback.errorMessage)
-            Spacer(Modifier.height(10.dp))
             NowPlayingQueue(
                 searchOpen = searchOpen,
                 onCloseSearch = { searchOpen = false },
@@ -1567,23 +1569,26 @@ private fun AudioPlayer(
                 editableQueue = editableQueue,
                 positionMs = if (lyrics == null) 0L else playback.positionMs,
                 currentQueueIndex = playback.currentQueueIndex,
-                                language = language,
-                                onPlay = onPlayQueueItem,
-                                onSeek = onSeek,
-                                onLoadThumbnail = onLoadThumbnail,
-                                onMoveQueueItem = onMoveQueueItem,
-                                onRemoveQueueItem = onRemoveQueueItem,
-                                onAddQueueItemToList = onAddQueueItemToList,
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                queueListState = queueListState,
-                                locateTrigger = locateTrigger,
-                                onLocateCurrent = onLocateCurrent,
-                            )
-            Column(Modifier.fillMaxWidth().playerControlSemantics(), horizontalAlignment = Alignment.CenterHorizontally) {
-                WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork)
+                playing = playback.isPlaying,
+                language = language,
+                onPlay = onPlayQueueItem,
+                onSeek = onSeek,
+                onLoadThumbnail = onLoadThumbnail,
+                onMoveQueueItem = onMoveQueueItem,
+                onRemoveQueueItem = onRemoveQueueItem,
+                onAddQueueItemToList = onAddQueueItemToList,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                queueListState = queueListState,
+                locateTrigger = locateTrigger,
+                onLocateCurrent = onLocateCurrent,
+            )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().playerControlSemantics()) {
+                    WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork)
+                }
+                PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,
+                    onBeginSpeedHold, onEndSpeedHold)
             }
-            PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,
-                onBeginSpeedHold, onEndSpeedHold)
         }
         }
         // Short landscape windows put artwork beside the controls instead of
@@ -1695,16 +1700,13 @@ private fun SecondaryControls(
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     Column(
-        modifier = modifier
-            .windowInsetsPadding(playerNavigationInsets())
-            // Keep the same ambient backdrop visible through the lower player region.
-            .padding(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 0.dp),
+        modifier = modifier.windowInsetsPadding(playerNavigationInsets()),
         horizontalAlignment = Alignment.Start,
     ) {
         Box(
             Modifier.fillMaxWidth()
                 .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp),
         ) {
         CurrentMediaHeader(
             playback = playback,
@@ -1725,32 +1727,32 @@ private fun SecondaryControls(
             SecondaryControlRow(playback, onSleepTimer, sleepTimer)
         }
         PlaybackError(playback.errorMessage)
-        Spacer(Modifier.height(6.dp))
         NowPlayingQueue(
-                    searchOpen = searchOpen,
-                    onCloseSearch = { searchOpen = false },
-                    queue = queue,
-                    lyrics = lyrics,
-                    showFileDetails = showFileDetails,
-                    editableQueue = editableQueue,
-                    positionMs = if (lyrics == null) 0L else playback.positionMs,
-                    currentQueueIndex = playback.currentQueueIndex,
-                    language = language,
-                    onPlay = onPlayQueueItem,
-                    onSeek = onSeek,
-                    onLoadThumbnail = onLoadThumbnail,
-                    onMoveQueueItem = onMoveQueueItem,
-                    onRemoveQueueItem = onRemoveQueueItem,
-                    onAddQueueItemToList = onAddQueueItemToList,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    queueListState = queueListState,
-                    locateTrigger = locateTrigger,
-                    onLocateCurrent = onLocateCurrent,
-                )
+            searchOpen = searchOpen,
+            onCloseSearch = { searchOpen = false },
+            queue = queue,
+            lyrics = lyrics,
+            showFileDetails = showFileDetails,
+            editableQueue = editableQueue,
+            positionMs = if (lyrics == null) 0L else playback.positionMs,
+            currentQueueIndex = playback.currentQueueIndex,
+            playing = playback.isPlaying,
+            language = language,
+            onPlay = onPlayQueueItem,
+            onSeek = onSeek,
+            onLoadThumbnail = onLoadThumbnail,
+            onMoveQueueItem = onMoveQueueItem,
+            onRemoveQueueItem = onRemoveQueueItem,
+            onAddQueueItemToList = onAddQueueItemToList,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            queueListState = queueListState,
+            locateTrigger = locateTrigger,
+            onLocateCurrent = onLocateCurrent,
+        )
         Column(
             Modifier.fillMaxWidth()
                 .testTag("NOW_PLAYING_TRANSPORT_AREA").playerControlSemantics()
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             Timeline(playback, onSeek)
             PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,
@@ -1760,11 +1762,12 @@ private fun SecondaryControls(
 }
 
 @Composable
-private fun NowPlayingQueue(
+internal fun NowPlayingQueue(
     searchOpen: Boolean,
     onCloseSearch: () -> Unit,
     queue: List<MediaFile>,
     currentQueueIndex: Int,
+    playing: Boolean,
     language: AppLanguage,
     lyrics: LocalLyrics?,
     showFileDetails: Boolean,
@@ -1780,12 +1783,14 @@ private fun NowPlayingQueue(
     queueListState: androidx.compose.foundation.lazy.LazyListState,
     locateTrigger: Int,
     onLocateCurrent: () -> Unit,
+    stackState: androidx.compose.runtime.State<StackSession> = StackPlayback.state.collectAsState(),
+    onPromote: (String) -> Unit = StackPlayback::setPrimary,
+    locked: Boolean = LocalPlayerLocked.current,
 ) {
-    val locked = LocalPlayerLocked.current
     val onScrollBounds = LocalQueueScrollBounds.current
     val scrollArea = Modifier.fillMaxSize().onGloballyPositioned { onScrollBounds(it.boundsInWindow()) }
     var query by rememberSaveable { mutableStateOf("") }
-    val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
+    val actionTint = MaterialTheme.colorScheme.secondary
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(searchOpen) {
@@ -1798,37 +1803,35 @@ private fun NowPlayingQueue(
         }
     }
     BackHandler(enabled = searchOpen) { onCloseSearch() }
-    val stack by com.local.listentomusic.playback.StackPlayback.state.collectAsState()
-    val stackRows = remember(stack.slots, query) { stack.slots.filter { query.isBlank() || it.file.name.contains(query.trim(), true) } }
-    val queueEntries = remember(queue) { com.local.listentomusic.model.queueEntries(queue) }
-    val visibleQueue = remember(queueEntries, query) {
-        val normalized = query.trim()
-        queueEntries.filter { entry ->
-            val file = entry.file
-            normalized.isBlank() ||
-                file.name.contains(normalized, ignoreCase = true) ||
-                file.artist.contains(normalized, ignoreCase = true) ||
-                file.album.contains(normalized, ignoreCase = true)
-        }
+    // Position ticks must not rebuild the queue. Only the displayed mix changes its rows.
+    val slots by remember(stackState) { derivedStateOf { stackState.value.slots } }
+    val primary by remember(stackState) { derivedStateOf { stackState.value.primaryPath } }
+    val grouped = primary != null && primary == queue.getOrNull(currentQueueIndex)?.path
+    val companions = remember(slots, primary, grouped) {
+        if (grouped) slots.filter { it.file.path != primary }.map { it.file } else emptyList()
+    }
+    val entries = remember(queue) { com.local.listentomusic.model.queueEntries(queue) }
+    val visibleQueue = remember(entries, query, companions, currentQueueIndex) {
+        com.local.listentomusic.model.visibleQueueRows(entries, currentQueueIndex, companions, query)
     }
     val listState = queueListState
     var openActionsKey by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(locked) {
         if (locked) { openActionsKey = null; keyboard?.hide() }
     }
-    val visibleIndex = remember(visibleQueue, currentQueueIndex, stackRows, stack.primaryPath, stack.active) {
-        if (stack.active) stackRows.indexOfFirst { it.file.path == stack.primaryPath }
-        else visibleQueue.indexOfFirst { it.index == currentQueueIndex }
+    val visibleIndex = remember(visibleQueue, currentQueueIndex) {
+        visibleQueue.indexOfFirst { !it.isCompanion && it.index == currentQueueIndex }
     }
-    LaunchedEffect(currentQueueIndex, visibleIndex) {
-        if (visibleIndex >= 0 && !listState.isScrollInProgress) listState.scrollToItem(visibleIndex)
+    val locateIndex = if (grouped && query.isBlank()) (visibleIndex - 1).coerceAtLeast(0) else visibleIndex
+    LaunchedEffect(currentQueueIndex, locateIndex) {
+        if (visibleIndex >= 0 && !listState.isScrollInProgress) listState.scrollToItem(locateIndex)
     }
     var handledLocateTrigger by remember { mutableStateOf(0) }
     LaunchedEffect(locateTrigger, visibleIndex) {
         // Consume each Locate request exactly once, even after the filter changes.
         if (locateTrigger > handledLocateTrigger && visibleIndex >= 0) {
             handledLocateTrigger = locateTrigger
-            listState.animateScrollToItem(visibleIndex)
+            listState.animateScrollToItem(locateIndex)
         }
     }
     LaunchedEffect(listState) {
@@ -1847,15 +1850,13 @@ private fun NowPlayingQueue(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Dedicated targets on opposite ends minimize accidental Locate/Close taps.
-            IconButton(
+            GaIconAction(
+                Icons.Rounded.MyLocation, uiText(language, "Locate current song", "定位當前播放"),
                 onClick = { query = ""; onLocateCurrent() },
-                colors = actionColors,
-                enabled = !locked && (stack.active || currentQueueIndex in queue.indices),
-                modifier = Modifier.size(GaControl.touchTarget)
-                    .inspectElement("LOCATE_CURRENT_BUTTON", "Reveal and locate the playing song"),
-            ) {
-                Icon(Icons.Rounded.MyLocation, uiText(language, "Locate current song", "定位當前播放"))
-            }
+                tint = actionTint,
+                enabled = !locked && currentQueueIndex in queue.indices,
+                modifier = Modifier.inspectElement("LOCATE_CURRENT_BUTTON", "Reveal and locate the playing song"),
+            )
             Spacer(Modifier.width(4.dp))
             OutlinedTextField(
                 enabled = !locked,
@@ -1866,19 +1867,15 @@ private fun NowPlayingQueue(
                 placeholder = { Text(uiText(language, "Search current queue", "搜尋目前播放佇列")) },
             )
             Spacer(Modifier.width(4.dp))
-            IconButton(
+            GaIconAction(
+                Icons.Rounded.Clear,
+                uiText(language, if (query.isNotEmpty()) "Clear search" else "Close search",
+                    if (query.isNotEmpty()) "清除搜尋" else "關閉搜尋"),
                 onClick = { if (query.isNotEmpty()) query = "" else onCloseSearch() },
                 enabled = !locked,
-                colors = actionColors,
-                modifier = Modifier.size(GaControl.touchTarget)
-                    .inspectElement("QUEUE_SEARCH_CLEAR_CLOSE", "Clear the filter or close search"),
-            ) {
-                Icon(
-                    Icons.Rounded.Clear,
-                    uiText(language, if (query.isNotEmpty()) "Clear search" else "Close search",
-                        if (query.isNotEmpty()) "清除搜尋" else "關閉搜尋"),
-                )
-            }
+                tint = actionTint,
+                modifier = Modifier.inspectElement("QUEUE_SEARCH_CLEAR_CLOSE", "Clear the filter or close search"),
+            )
         }
         if (lyrics != null) {
             SyncedLyricsPanel(
@@ -1889,39 +1886,7 @@ private fun NowPlayingQueue(
             )
             Spacer(Modifier.height(6.dp))
         }
-        if (stack.active) {
-            // Mix rows share the flexible list budget, never the fixed identity
-            // header. Eight voices must not push seek or transport off screen.
-            LazyColumn(scrollArea.inspectElement("NOW_PLAYING_STACK_ROWS", "Scrollable simultaneous mix"),
-                state = listState, contentPadding = PaddingValues(vertical = 4.dp)) {
-                items(stackRows, key = { it.file.path }) { slot ->
-                    val primary = slot.file.path == stack.primaryPath
-                    val available = slot.error == null && (slot.resolvedDurationMs <= 0 ||
-                        com.local.listentomusic.playback.stackVoiceTarget(stack.positionMs, slot.offsetMs) < slot.resolvedDurationMs)
-                    Row(Modifier.fillMaxWidth().background(if (primary) MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f)
-                        else Color.Transparent).clickable(enabled = !locked && available && !primary) {
-                            com.local.listentomusic.playback.StackPlayback.setPrimary(slot.file.path)
-                        }.inspectElement("NOW_PLAYING_STACK_SUBROW", "Select primary video: ${slot.file.name}")
-                        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        QueueThumbnail(slot.file, onLoadThumbnail) { listState.isScrollInProgress }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(slot.file.name.substringBeforeLast('.'), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium, fontWeight = if (primary) FontWeight.SemiBold else FontWeight.Normal)
-                            val status = when {
-                                slot.error != null -> uiText(language, "Playback unavailable", "無法播放")
-                                primary -> uiText(language, "Primary visual", "主要畫面")
-                                slot.muted -> uiText(language, "Muted", "已靜音")
-                                slot.solo -> uiText(language, "Solo", "獨奏")
-                                else -> "${(slot.volume * 100).toInt()}% · " + java.lang.String.format(java.util.Locale.ROOT, "%+.2fs", slot.offsetMs / 1000.0)
-                            }
-                            Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (primary) Box(Modifier.size(7.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
-                    }
-                }
-            }
-        } else if (queue.isEmpty()) {
+        if (queue.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     uiText(language, "No songs in this list", "這個列表沒有歌曲"),
@@ -1930,45 +1895,50 @@ private fun NowPlayingQueue(
                 )
             }
         } else {
+            val queueArea = scrollArea.testTag("NOW_PLAYING_QUEUE_LIST")
+                .inspectElement("NOW_PLAYING_QUEUE_LIST", "Scrollable playback queue")
             LazyColumn(
-                modifier = scrollArea.testTag("NOW_PLAYING_QUEUE_LIST").inspectElement("NOW_PLAYING_QUEUE_LIST", "Scrollable playback queue"),
+                modifier = if (grouped) queueArea.inspectElement("NOW_PLAYING_STACK_ROWS", "Mix within playback queue") else queueArea,
                 state = listState,
-                contentPadding = PaddingValues(vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                items(visibleQueue, key = { entry -> entry.stableKey }, contentType = { "queue-song" }) { entry ->
+                items(visibleQueue, key = { it.stableKey }, contentType = { it.isCompanion }) { entry ->
                     val index = entry.index
                     val file = entry.file
-                    val selected = index == currentQueueIndex
-                    val actionsOpen = openActionsKey == entry.stableKey
+                    val child = entry.isCompanion
+                    val selected = !child && index == currentQueueIndex
+                    val slot = if (grouped && index == currentQueueIndex) slots.firstOrNull { it.file.path == file.path } else null
+                    val available = if (child && slot != null) {
+                        val inRange by remember(slot, stackState) {
+                            derivedStateOf {
+                                val time = stackMappedPosition(stackState.value.positionMs, slot)
+                                time >= 0L && (slot.resolvedDurationMs <= 0 || time < slot.resolvedDurationMs)
+                            }
+                        }
+                        inRange && slot.error == null
+                    } else !child
+                    val actionsOpen = !locked && openActionsKey == entry.stableKey
                     val revealProgress by animateFloatAsState(
                         targetValue = if (actionsOpen) 1f else 0f,
                         animationSpec = tween(durationMillis = GaMotion.standardMs),
                         label = "queue-actions-reveal",
                     )
                     val density = LocalDensity.current
-                    val actionSize = 48.dp
-                    val actionWidth = actionSize
+                    val actionWidth = GaControl.touchTarget
                     val actionWidthPx = with(density) { actionWidth.toPx() }
-                    val rowShape = RoundedCornerShape(GaRadius.control)
+                    val row = Modifier.fillMaxWidth().clipToBounds()
                     Box(
-                        Modifier.fillMaxWidth().clip(rowShape)
-                            .border(
-                                1.dp,
-                                if (selected) MaterialTheme.colorScheme.secondary.copy(alpha = 0.42f)
-                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.14f),
-                                rowShape,
-                            )
-                            .inspectElement("NOW_PLAYING_QUEUE_ROW", file.name),
+                        if (child) row.inspectElement("NOW_PLAYING_STACK_SUBROW", "Select primary video: ${file.name}")
+                        else row.inspectElement("NOW_PLAYING_QUEUE_ROW", file.name),
                     ) {
-                        IconButton(
+                        if (actionsOpen || revealProgress > 0f) GaIconAction(
+                            Icons.AutoMirrored.Rounded.PlaylistAdd, uiText(language, "Add to list", "加入列表"),
                             onClick = {
                                 openActionsKey = null
                                 onAddQueueItemToList(file)
                             },
                             enabled = !locked && actionsOpen,
-                            colors = actionColors,
-                            modifier = Modifier.align(Alignment.CenterEnd).size(actionSize)
+                            tint = actionTint,
+                            modifier = Modifier.align(Alignment.CenterEnd)
                                 .drawWithContent content@{
                                     // The underlay never moves. Reveal only the strip exposed
                                     // by the translated foreground so transparent rows cannot
@@ -1978,31 +1948,30 @@ private fun NowPlayingQueue(
                                     }
                                 }
                                 .inspectElement("QUEUE_ADD_TO_LIST", "Add ${file.name} to a song list"),
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                uiText(language, "Add to list", "加入列表"),
-                                Modifier.size(22.dp),
-                            )
-                        }
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth()
                                 .graphicsLayer { translationX = -actionWidthPx * revealProgress }
-                                .background(
-                                    if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
-                                    else MaterialTheme.colorScheme.surface.copy(alpha = NOW_PLAYING_AMBIENT_ROW_ALPHA),
-                                )
-                                .clickable(enabled = !locked) {
-                                    if (actionsOpen) openActionsKey = null else onPlay(index)
+                                .background(when {
+                                    selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+                                    child -> MaterialTheme.colorScheme.primary.copy(alpha = 0.045f)
+                                    else -> Color.Transparent
+                                })
+                                .clickable(enabled = !locked && (!child || available || actionsOpen)) {
+                                    when {
+                                        actionsOpen -> openActionsKey = null
+                                        child -> onPromote(file.path)
+                                        !selected || !grouped -> onPlay(index)
+                                    }
                                 }
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(start = if (child) 42.dp else 12.dp, end = 4.dp,
+                                    top = if (child) 0.dp else 4.dp, bottom = if (child) 0.dp else 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            QueueThumbnail(
-                                file = file,
-                                onLoadThumbnail = onLoadThumbnail,
-                                isScrolling = { listState.isScrollInProgress },
-                            )
+                            QueueCover(file, onLoadThumbnail,
+                                Modifier.size(if (child) 30.dp else 40.dp).clip(RoundedCornerShape(4.dp))) {
+                                if (selected) QueueMeter(playing, language) { listState.isScrollInProgress }
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
@@ -2011,43 +1980,41 @@ private fun NowPlayingQueue(
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else MaterialTheme.colorScheme.onSurface,
+                                    color = MaterialTheme.colorScheme.onSurface,
                                 )
-                                if (showFileDetails) {
-                                    Text(
-                                        queueDetails(file),
-                                        maxLines = 1,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.72f)
-                                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                val detail = when {
+                                    !available || slot?.error != null -> uiText(language, "Playback unavailable", "無法播放")
+                                    slot != null && selected -> uiText(language, "Primary visual", "主要畫面")
+                                    slot?.muted == true -> uiText(language, "Muted", "已靜音")
+                                    slot?.solo == true -> uiText(language, "Solo", "獨奏")
+                                    slot != null -> "${(slot.volume * 100).toInt()}% · " +
+                                        java.lang.String.format(java.util.Locale.ROOT, "%+.2fs", slot.offsetMs / 1000.0)
+                                    showFileDetails -> queueDetails(file)
+                                    else -> null
                                 }
-                            }
-                            if (selected) {
-                                Box(
-                                    Modifier.size(7.dp).clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.secondary),
+                                if (detail != null) Text(
+                                    detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (slot != null && selected) actionTint else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            IconButton(
+                            GaIconAction(
+                                Icons.Rounded.MoreVert, uiText(language, "Actions", "操作"),
                                 onClick = { openActionsKey = if (actionsOpen) null else entry.stableKey },
                                 enabled = !locked,
-                                colors = actionColors,
-                                modifier = Modifier.size(GaControl.touchTarget).inspectElement("QUEUE_MORE_BUTTON", "Actions for ${file.name}"),
-                            ) {
-                                Icon(Icons.Rounded.MoreVert, uiText(language, "Actions", "操作"))
-                            }
-                            if (editableQueue) {
-                                IconButton(onClick = { onMoveQueueItem(index, index - 1) }, enabled = !locked && index > 0, colors = actionColors) {
-                                    Icon(Icons.Rounded.KeyboardArrowUp, uiText(language, "Move up", "上移"))
-                                }
-                                IconButton(onClick = { onMoveQueueItem(index, index + 1) }, enabled = !locked && index < queue.lastIndex, colors = actionColors) {
-                                    Icon(Icons.Rounded.KeyboardArrowDown, uiText(language, "Move down", "下移"))
-                                }
-                                IconButton(onClick = { onRemoveQueueItem(index) }, enabled = !locked && queue.size > 1, colors = actionColors) {
-                                    Icon(Icons.Rounded.RemoveCircleOutline, uiText(language, "Remove", "移除"))
-                                }
+                                tint = actionTint,
+                                modifier = Modifier.inspectElement("QUEUE_MORE_BUTTON", "Actions for ${file.name}"),
+                            )
+                            if (editableQueue && slots.isEmpty()) {
+                                GaIconAction(Icons.Rounded.KeyboardArrowUp, uiText(language, "Move up", "上移"),
+                                    onClick = { onMoveQueueItem(index, index - 1) },
+                                    enabled = !locked && index > 0, tint = actionTint)
+                                GaIconAction(Icons.Rounded.KeyboardArrowDown, uiText(language, "Move down", "下移"),
+                                    onClick = { onMoveQueueItem(index, index + 1) },
+                                    enabled = !locked && index < queue.lastIndex, tint = actionTint)
+                                GaIconAction(Icons.Rounded.RemoveCircleOutline, uiText(language, "Remove", "移除"),
+                                    onClick = { onRemoveQueueItem(index) },
+                                    enabled = !locked && queue.size > 1, tint = actionTint)
                             }
                         }
                     }
@@ -2122,7 +2089,15 @@ private fun queueDetails(file: MediaFile): String = buildList {
 internal fun QueueThumbnail(
     file: MediaFile,
     onLoadThumbnail: suspend (MediaFile) -> Bitmap?,
-    isScrolling: () -> Boolean = { false },
+    @Suppress("UNUSED_PARAMETER") isScrolling: () -> Boolean = { false },
+) = QueueCover(file, onLoadThumbnail, Modifier.size(40.dp).clip(RoundedCornerShape(9.dp)))
+
+@Composable
+private fun QueueCover(
+    file: MediaFile,
+    onLoadThumbnail: suspend (MediaFile) -> Bitmap?,
+    modifier: Modifier,
+    marker: @Composable () -> Unit = {},
 ) {
     var thumbnail by remember(file.path, file.sizeBytes, file.modifiedMs, file.coverUri) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(file.path, file.sizeBytes, file.modifiedMs, file.coverUri) {
@@ -2131,7 +2106,7 @@ internal fun QueueThumbnail(
         thumbnail = onLoadThumbnail(file)
     }
     Box(
-        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(9.dp))
+        modifier = modifier
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -2149,6 +2124,26 @@ internal fun QueueThumbnail(
                 tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(22.dp),
             )
+        }
+        marker()
+    }
+}
+
+@Composable
+private fun QueueMeter(playing: Boolean, language: AppLanguage, isScrolling: () -> Boolean) {
+    val moving = playing && !LocalQuietQueue.current && !isScrolling()
+    val phase = if (moving) rememberInfiniteTransition(label = "current-track").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "meter",
+    ) else null
+    val status = if (playing) uiText(language, "Playing", "播放中") else uiText(language, "Paused", "已暫停")
+    Canvas(Modifier.fillMaxSize().testTag("QUEUE_CURRENT_MARKER").semantics { stateDescription = status }) {
+        drawRect(Color.Black.copy(alpha = 0.42f))
+        val t = (phase?.value ?: 0f) * 2 * kotlin.math.PI
+        val bottom = center.y + 7.dp.toPx()
+        for (i in 0..2) {
+            val x = center.x + ((i - 1) * 6).dp.toPx()
+            val height = if (playing) 10f + 5f * kotlin.math.sin(t * (i + 2) + i * 2.4).toFloat() else 4f
+            drawLine(Color.White, Offset(x, bottom), Offset(x, bottom - height.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
         }
     }
 }
@@ -2406,7 +2401,7 @@ internal fun PlayerBottomControls(
                         Text(cycleLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-        IconButton(onClick = onPrevious, enabled = playback.hasPrevious || playback.positionMs > 4_000L,
+        IconButton(onClick = onPrevious, enabled = playback.hasPrevious || (playback.stackCount == 0 && playback.positionMs > 4_000L),
             colors = actionColors,
             modifier = Modifier.size(GaControl.touchTarget).inspectElement("PREVIOUS_BUTTON", "Previous media or restart current")) {
             Icon(Icons.Rounded.SkipPrevious, uiText(playback.appLanguage, "Previous", "上一首"), modifier = Modifier.size(GaControl.icon).testTag("PLAYER_TRANSPORT_ICON"))
@@ -2749,8 +2744,9 @@ internal fun NowPlayingTopBar(
         val compact = slots < essentialSlots
         val oneColumn = slots < 2
         val shape = RoundedCornerShape(GaRadius.chrome)
+        val rowHeight = if (fullscreen) 52.dp else GaControl.touchTarget
         val chrome = Modifier.fillMaxWidth()
-            .padding(horizontal = outerPadding, vertical = 6.dp)
+            .padding(horizontal = outerPadding, vertical = if (fullscreen) 6.dp else 0.dp)
             .then(if (overlay) {
                 Modifier.clip(shape)
                     .background(backgroundColor)
@@ -2928,7 +2924,7 @@ internal fun NowPlayingTopBar(
             // uniform centers would overlap the pull gesture on phone widths.
             if (constraints.maxWidth < insetPx * 2 + touchPx * 2 + handlePx) {
                 Column(chrome, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(52.dp).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                    Box(Modifier.fillMaxWidth().height(rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
                         LocalToolbarCenter.current()
                     }
                     (left + right).forEach { it() }
@@ -2939,17 +2935,17 @@ internal fun NowPlayingTopBar(
                 Row(chrome, verticalAlignment = Alignment.Top) {
                     Column(Modifier.weight(1f)) {
                         left.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically,
+                            Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
                         }
                     }
                     Box(Modifier.width(with(density) { gapPx.toDp() })
-                        .height(52.dp * ((3 + perSide - 1) / perSide)).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                        .height(rowHeight * ((3 + perSide - 1) / perSide)).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
                         LocalToolbarCenter.current()
                     }
                     Column(Modifier.weight(1f)) {
                         right.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically,
+                            Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
                         }
                     }
@@ -2968,17 +2964,17 @@ internal fun NowPlayingTopBar(
                     closeButton()
                     frameModeButton()
                 } else {
-                    Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically,
+                    Row(Modifier.height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
                         rotateButton()
                         lockSlot()
                     }
-                    Row(Modifier.height(52.dp), verticalAlignment = Alignment.CenterVertically,
+                    Row(Modifier.height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
                         fullscreenButton()
                         closeButton()
                     }
-                    if (canToggleFrame) Row(Modifier.height(52.dp),
+                    if (canToggleFrame) Row(Modifier.height(rowHeight),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center) {
                         frameModeButton()
@@ -2986,7 +2982,7 @@ internal fun NowPlayingTopBar(
                 }
             }
         } else {
-            Row(chrome.height(52.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(chrome.height(rowHeight), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 speedButton()
                 tracksButton()

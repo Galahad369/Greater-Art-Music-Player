@@ -383,6 +383,7 @@ fun GreaterArtApp(
                                                                                     onSaveStack = viewModel::saveStack,
                                                                                     onDeleteStack = viewModel::deleteStack,
                                                                                     onLocateStackFile = viewModel::locateStackFile,
+                                                                                    onStartStack = viewModel::startStack,
                                                                                     onOpenPlayer = openNowPlayingOverlay,
                                                                                 )
                                                                             } else if (page == 2) {
@@ -468,7 +469,11 @@ fun GreaterArtApp(
                         onLoadThumbnail = viewModel::loadThumbnail,
                         onOpenSettings = { screen = Screen.SETTINGS },
                         onStackTogether = { files ->
-                            val started = com.local.listentomusic.playback.StackPlayback.start(files)
+                            val started = viewModel.startStack(com.local.listentomusic.playback.StackSession(
+                                slots = files.map { com.local.listentomusic.playback.StackSlot(it) },
+                                primaryPath = files.firstOrNull()?.path,
+                                loopEnabled = com.local.listentomusic.playback.STACK_LOOP_DEFAULT,
+                            ))
                             if (started) navigationScope.launch { libraryPager.animateScrollToPage(0) }
                             started
                         },

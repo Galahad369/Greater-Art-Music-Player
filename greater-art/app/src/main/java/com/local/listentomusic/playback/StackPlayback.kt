@@ -197,12 +197,16 @@ object StackPlayback {
     internal fun attachVideo(path: String, owner: Any, view: androidx.media3.ui.PlayerView?) {
         videoCommand?.invoke(path, owner, view)
     }
-    internal fun publish(session: StackSession) { mutable.value = session }
+    internal fun publish(session: StackSession) {
+        StackQueueNavigation.onSession(session)
+        mutable.value = session
+    }
     internal fun detach() {
         startCommand = null; addCommand = null; removeCommand = null; primaryCommand = null
         volumeCommand = null; muteCommand = null; soloCommand = null
         playCommand = null; pauseCommand = null; seekCommand = null; loopCommand = null; offsetsCommand = null; alignmentsCommand = null; stopCommand = null
         videoCommand = null
-        mutable.value = StackSession()
+        StackQueueNavigation.forget()
+        publish(StackSession())
     }
 }
