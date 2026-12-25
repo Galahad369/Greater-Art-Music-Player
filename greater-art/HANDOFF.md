@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.43 / code 461 — Android beta, SOURCE_ONLY.** After an edit, the collapsed Stack row is identified by position, not by the first repeated path. Short recordings can pick up a false speed from coarse feature interpolation. Sound map revision 13 refits only dual-confirmed maps with at least four supported regions and a native check for each planned region, including any clipped edge. The acceptance checks for missing, contradictory and mono-only evidence remain. No player, Picture or manual timing changes. Synthetic mixer checks do not qualify live music or a release.
+
 - **0.23.42 / code 460 — Android beta, SOURCE_ONLY.** Keep the full queue on Stack start and return. A reordered primary must keep the channel choice associated with its file, plus the saved level, mute, solo, loop and precise timing. Queue restoration is not a new alignment request. Retain the 48 dp toolbar, centered grip and separate fullscreen plate. The single-clock trial stays opt-in; this change does not qualify live alignment or a release. See below for installation and test history.
 
 - **0.23.41 / code 459 — Android beta, SOURCE_ONLY.** Public tooling and tests only. The two unversioned dependency commits cannot pass the per-commit guard. Carry their exact files together, with independent desktop metadata. Run the API 36 dock test only on an isolated GitHub emulator. Require fresh results for all 15 tests, including focus, touchability and playback after both cancellations. The earlier dock failure is not a pass. This check does not verify device audio or a release APK.

@@ -101,4 +101,19 @@ class StackQueueTest {
         assertEquals(3, switched.index)
         assertEquals(listOf("lead", "voice", "before", "voice", "after"), switched.files.map { it.path })
     }
+
+    @Test fun editedQueueKeepsMarkedDuplicateWhenMembershipChanges() {
+        val mix = group("lead", "voice")
+        val edited = listOf("lead", "voice", "before", "lead", "after").map(::song)
+        val queue = StackQueue.create(emptyList(), mix).withOrder(edited, 3)
+        val added = queue.update(group("lead", "voice", "new"))
+        assertEquals(3, added.index)
+        assertEquals(edited, added.files)
+        val folded = added.update(group("voice", "lead", "before"))
+        assertEquals(2, folded.index)
+        assertEquals(listOf("lead", "voice", "voice", "after"), folded.files.map { it.path })
+        val restored = folded.update(mix)
+        assertEquals(3, restored.index)
+        assertEquals(edited, restored.files)
+    }
 }

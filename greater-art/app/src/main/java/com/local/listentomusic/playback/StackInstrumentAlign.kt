@@ -19,7 +19,7 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 
 internal data class StackInstrumentViews(val mono: StackInstrumentRegion, val side: StackInstrumentRegion?)
-private const val STACK_ALIGNMENT_MAP_REVISION = 12
+private const val STACK_ALIGNMENT_MAP_REVISION = 13
 
 internal class StackInstrumentAlign(private val context: Context) {
     private val cache = File(context.applicationContext.cacheDir, "stack-align-v7-instruments")
@@ -144,7 +144,19 @@ internal class StackInstrumentAlign(private val context: Context) {
                 abs(it.companionMs - (coarse.timeScale * it.primaryMs + coarse.offsetUs / 1000)) <= 25
             } }
         }.take(6)
-        for (time in supportedTimes) {
+        // An offset may put the first or last whole 6 s window outside the other
+        // recording. Its 400 ms attack can still independently check the rate.
+        val edgeChecks = if (!nativeMonoRequired && coarse.timeScale != 1.0 &&
+            duration <= 60_000L && supportedTimes.size >= 4 && supportedTimes.size == coarse.anchorCount &&
+            abs(coarse.timeScale - 1.0) * duration < 1.0) {
+            starts.mapIndexedNotNull { i, start ->
+                val mapped = coarse.timeScale * start + coarse.offsetUs / 1000
+                transientTimes[i]?.takeIf { monoAnchors[i].isEmpty() && sideAnchors[i].isEmpty() &&
+                    (mapped < 0 || mapped + STACK_REGION_MS * coarse.timeScale > companion.durationMs) }
+            }
+        } else emptyList()
+        val edgeCorrections = ArrayList<Double>()
+        for (time in supportedTimes + edgeChecks) {
             val companionTime = coarse.timeScale * time + coarse.offsetUs / 1000
             val aStart = time - 200
             val bStart = companionTime.toLong() - 200
@@ -167,13 +179,41 @@ internal class StackInstrumentAlign(private val context: Context) {
                 // evidence, missing native confirmation instead makes us abstain.
                 null
             }
-            if (correction != null) corrections += correction
+            if (correction != null) {
+                if (time in supportedTimes) corrections += correction else edgeCorrections += correction
+            }
         }
-        val refined = stackValidateNativeCorrections(coarse, corrections, nativeMonoRequired, starts.size)
+        val validated = stackValidateNativeCorrections(coarse, corrections, nativeMonoRequired, starts.size)
+        val refined = if (nativeMonoRequired) validated else
+            stackRefineShortRate(coarse, validated, supportedTimes + edgeChecks,
+                corrections + edgeCorrections, starts.size, duration, edgeChecks.size)
         if (com.local.listentomusic.BuildConfig.DEBUG)
             android.util.Log.d("StackAlignV8", "nativeRequired=$nativeMonoRequired correctionsUs=$corrections result=$refined")
         refined
     }
+}
+
+// A short, dual-confirmed map can have a tiny spurious rate from sub-hop interpolation.
+// Require every planned native attack. Reuse the existing fit; never turn a rejection
+// into a match, admit a new playback rate, or extrapolate from just one part.
+internal fun stackRefineShortRate(
+    coarse: StackAlignment, refined: StackAlignment, timesMs: List<Long>,
+    correctionsUs: List<Double>, planned: Int, durationMs: Long, edgeCount: Int = 0,
+): StackAlignment {
+    if (!refined.confident || !coarse.confident || coarse.timeScale == 1.0 || durationMs !in 1..60_000L ||
+        coarse.anchorCount < 4 || coarse.anchorCount + edgeCount != planned ||
+        timesMs.size != planned || correctionsUs.size != planned ||
+        timesMs.min() > durationMs / 3 || timesMs.max() < durationMs * 2 / 3 ||
+        timesMs.max() - timesMs.min() < durationMs / 2 ||
+        abs(coarse.timeScale - 1.0) * durationMs >= 1.0 ||
+        correctionsUs.any { !it.isFinite() || abs(it) > 1_000.0 }) return refined
+    val anchors = timesMs.mapIndexed { i, time ->
+        StackInstrumentAnchor(time.toDouble(), time * coarse.timeScale +
+            (coarse.offsetUs + correctionsUs[i]) / 1000.0, coarse.correlation, -1)
+    }
+    val fit = stackFitInstrumentMap(anchors, durationMs)
+    if (!fit.confident || fit.residualMs > .001 || abs(fit.timeScale - 1.0) * durationMs >= 1.0) return refined
+    return refined.copy(offsetMs = fit.offsetMs, offsetUs = fit.offsetUs, timeScale = fit.timeScale)
 }
 
 internal fun writeStackAlignmentMap(output: DataOutputStream, value: StackAlignment) {

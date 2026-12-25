@@ -13,20 +13,40 @@ internal class StackQueue private constructor(
     private val members: Set<String>,
     val files: List<MediaFile>,
     val index: Int,
+    private val edited: EditedOrder? = null,
 ) {
+    // After a playlist edit, source already contains one collapsed Stack entry.
+    // Its position, not the first matching path, identifies it among explicit repeats.
+    private data class EditedOrder(val marker: Int, val folded: Set<String>)
+
     fun update(stack: StackSession): StackQueue {
         if (stack.slots.size == members.size && stack.slots.all { it.file.path in members }) {
             if (stack.primaryPath == files[index].path) return this
             val next = stack.slots.firstOrNull { it.file.path == stack.primaryPath } ?: return this
             val changed = files.toMutableList()
             changed[index] = next.file
-            return StackQueue(source, anchor, members, changed, index)
+            return StackQueue(source, anchor, members, changed, index, edited)
+        }
+        if (edited != null) {
+            val primary = stack.slots.firstOrNull { it.file.path == stack.primaryPath }?.file
+                ?: stack.slots.first().file
+            val paths = stack.slots.mapTo(mutableSetOf()) { it.file.path }
+            val newlyFolded = (paths - edited.folded).toMutableSet()
+            val changed = ArrayList<MediaFile>(source.size)
+            var position = 0
+            for ((i, file) in source.withIndex()) {
+                if (i == edited.marker) {
+                    position = changed.size
+                    changed.add(primary)
+                } else if (!newlyFolded.remove(file.path)) changed.add(file)
+            }
+            return StackQueue(source, anchor, paths, changed, position, edited)
         }
         return create(source, stack, anchor.takeIf { id -> stack.slots.any { it.file.path == id } })
     }
 
     fun withOrder(ordered: List<MediaFile>, position: Int): StackQueue =
-        StackQueue(ordered, ordered[position].path, members, ordered, position)
+        StackQueue(ordered, ordered[position].path, members, ordered, position, EditedOrder(position, members))
 
     companion object {
         fun create(source: List<MediaFile>, stack: StackSession, anchor: String? = null): StackQueue {

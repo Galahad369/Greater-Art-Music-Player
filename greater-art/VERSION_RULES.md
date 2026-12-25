@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.42 (code 460)**
+Current source: **0.23.43 (code 461)**
 Allowed series transition: **1.22.85 -> 0.22.85**
 Allowed consumed transition: **0.22.85 (code 407) -> 0.23.6 (code 424)**
 The intervening 408–423 identities were already reserved before the queue change; see the side-branch ledger below.
@@ -598,3 +598,4 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.6 (code 424): Keep a Stack in the full Now Playing queue, skip companions on Previous/Next and flatten the player layout. Android beta, SOURCE_ONLY.
 - 0.23.41 (code 459): Update Gradle and CI pins from #260/#261, and test fullscreen and real dock recovery from #247 on an isolated API 36 emulator. No player changes. SOURCE_ONLY.
 - 0.23.42 (code 460): Reconcile the public beta with the full Now Playing queue. Restore channel placement by track when starting or returning to a saved mix. Keep experimental live output off by default. SOURCE_ONLY.
+- 0.23.43 (code 461): Keep the exact Stack occurrence after queue edits. Check small short-track speed estimates against every native attack before revising the rate. SOURCE_ONLY.
