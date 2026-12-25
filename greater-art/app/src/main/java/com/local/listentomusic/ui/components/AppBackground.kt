@@ -226,7 +226,9 @@ fun AppBackground(
             !mirrorCurrentVideoBackground
         val videoMode = mode == AppBackgroundMode.CUSTOM_VIDEO || mode == AppBackgroundMode.CURRENT_VIDEO
         if (visible && (mode == AppBackgroundMode.DEFAULT || videoFallback || (videoMode && !liveVideoSurface))) {
-            if (mode == AppBackgroundMode.CURRENT_VIDEO) AmbientBackdropBox(currentPath)
+            if (mode == AppBackgroundMode.CURRENT_VIDEO && isVideo)
+                VideoPoster(ambientArtwork, preferences.backgroundScaleMode, horizontalPosition)
+            else if (mode == AppBackgroundMode.CURRENT_VIDEO) AmbientBackdropBox(currentPath)
             else DefaultMetalBackground()
         } else if (visible) {
             Box(Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background))
@@ -273,6 +275,7 @@ fun AppBackground(
                     syncController = controller,
                     horizontalPosition = horizontalPosition,
                     diagnosticLabel = "CURRENT_VIDEO_MIRROR",
+                    poster = ambientArtwork,
                 )
             }
         }
@@ -329,21 +332,32 @@ private fun BackgroundImage(source: Uri, scaleMode: BackgroundScaleMode, horizon
             decodeSampledBitmap(context.contentResolver, source)
         }
     }
-    bitmap?.let {
-        Image(
-            bitmap = it.asImageBitmap(),
-            contentDescription = null,
-            contentScale = when (scaleMode) {
-                BackgroundScaleMode.FIT -> ContentScale.Fit
-                BackgroundScaleMode.CROP -> ContentScale.Crop
-            },
-            alignment = BiasAlignment(
-                horizontalBias = ((horizontalPosition?.invoke() ?: 0.5f).coerceIn(0f, 1f) * 2f) - 1f,
-                verticalBias = 0f,
-            ),
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
+    bitmap?.let { WallpaperBitmap(it, scaleMode, horizontalPosition) }
+}
+
+// A cold video has no ambient samples yet. Keep a real image visible during
+// both decoder handoffs, using the same crop and pan as an image wallpaper.
+@Composable
+private fun VideoPoster(bitmap: Bitmap?, scaleMode: BackgroundScaleMode, horizontalPosition: (() -> Float)?) {
+    if (bitmap != null && !bitmap.isRecycled) WallpaperBitmap(bitmap, scaleMode, horizontalPosition)
+    else DefaultMetalBackground()
+}
+
+@Composable
+private fun WallpaperBitmap(bitmap: Bitmap, scaleMode: BackgroundScaleMode, horizontalPosition: (() -> Float)?) {
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = null,
+        contentScale = when (scaleMode) {
+            BackgroundScaleMode.FIT -> ContentScale.Fit
+            BackgroundScaleMode.CROP -> ContentScale.Crop
+        },
+        alignment = BiasAlignment(
+            horizontalBias = ((horizontalPosition?.invoke() ?: 0.5f).coerceIn(0f, 1f) * 2f) - 1f,
+            verticalBias = 0f,
+        ),
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable
@@ -441,6 +455,7 @@ private fun BackgroundVideo(
     syncController: Player? = null,
     horizontalPosition: (() -> Float)? = null,
     diagnosticLabel: String = "CUSTOM_VIDEO_BACKGROUND",
+    poster: Bitmap? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -589,8 +604,7 @@ private fun BackgroundVideo(
     )
     if (surfaceActive && !frameVisible) {
         // Keep the video attached behind the fallback so its first frame can arrive.
-        if (syncController == null) DefaultMetalBackground()
-        else AmbientBackdropBox(syncController.currentMediaItem?.mediaId)
+        VideoPoster(poster, scaleMode, horizontalPosition)
     }
 }
 

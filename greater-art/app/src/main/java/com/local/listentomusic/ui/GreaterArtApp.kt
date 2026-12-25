@@ -257,9 +257,20 @@ fun GreaterArtApp(
             // The expanded player fully covers MainActivity. Do not leave the independent
             // CURRENT_VIDEO/CUSTOM_VIDEO wallpaper decoder running underneath it: fast queue
             // flings then compete with two video decoders plus Compose/GPU work.
+            // Keep the pending video's cover out of the app theme. A new media ID
+            // must never show the last track's cover, even for one composition.
+            val pendingCover = if (settings.backgroundMode == AppBackgroundMode.CURRENT_VIDEO &&
+                playback.isVideo && !expandedPlayerVisible && screen != Screen.SETTINGS
+            ) {
+                androidx.compose.runtime.key(playback.currentPath, settings.localOverrides[playback.currentPath]) {
+                    produceState<android.graphics.Bitmap?>(null) {
+                        value = viewModel.loadCurrentArtwork(playback.currentPath, cachedOnly = true)
+                    }.value
+                }
+            } else null
             AppBackground(
                 preferences = settings,
-                ambientArtwork = ambientArtwork,
+                ambientArtwork = if (settings.backgroundMode == AppBackgroundMode.CURRENT_VIDEO) pendingCover else ambientArtwork,
                 currentPath = playback.currentPath,
                 isVideo = playback.isVideo,
                 controller = controller,

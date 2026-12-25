@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.51 (code 469)**
+Current source: **0.23.52 (code 470)**
 Allowed consumed transition: **0.23.41 (code 459) -> 0.23.51 (code 469)**
 Separate beta candidates consumed 0.23.42 through 0.23.50 (codes 460–468). Reserve those identities without importing their features.
 
@@ -583,3 +583,4 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.6 (code 424): Keep a Stack in the full Now Playing queue, skip companions on Previous/Next and flatten the player layout. Android beta, SOURCE_ONLY.
 - 0.23.41 (code 459): Update Gradle and CI pins from #260/#261, and test fullscreen and real dock recovery from #247 on an isolated API 36 emulator. No player changes. SOURCE_ONLY.
 - 0.23.51 (code 469): Keep the wallpaper crop during Library pulls, wait for a first video frame and remove competing list stretch in Library and Alignment Review. SOURCE_ONLY.
+- 0.23.52 (code 470): Cover cold video startup with the current item's cached artwork, or the themed wallpaper when no artwork exists. SOURCE_ONLY.
