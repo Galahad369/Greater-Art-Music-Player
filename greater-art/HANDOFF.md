@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.51 / code 469 — Android beta, SOURCE_ONLY.** A Library pull keeps the dock surface reserved and preserves the wallpaper crop until a page change. The video mirror covers its startup shutter and waits for a first frame before correcting drift. Recheck cold and warm pulls, reversals and a long Alignment Review list. No audio alignment change or public APK.
+
 - **0.23.41 / code 459 — Android beta, SOURCE_ONLY.** Public tooling and tests only. The two unversioned dependency commits cannot pass the per-commit guard. Carry their exact files together, with independent desktop metadata. Run the API 36 dock test only on an isolated GitHub emulator. Require fresh results for all 15 tests, including focus, touchability and playback after both cancellations. The earlier dock failure is not a pass. This check does not verify device audio or a release APK.
 
 - **0.23.6 / code 424 — Android beta, SOURCE_ONLY.** A Stack used to replace the visible queue and Previous restarted the primary. Keep the primary at its place in the source list; indent companions and exclude them from transport. Keep the current group available when navigating away and back. The normal player has flat controls, a playing indicator and no panel shadows. Keep fullscreen contrast and the selected theme.

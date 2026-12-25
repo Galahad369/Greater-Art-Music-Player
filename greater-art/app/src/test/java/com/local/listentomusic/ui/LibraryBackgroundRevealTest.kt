@@ -7,6 +7,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LibraryBackgroundRevealTest {
+    @Test fun chosenCropSurvivesReversalAcrossThePagerMidpoint() {
+        val pan = WallpaperPanState(1)
+        pan.setPosition(.78f)
+        assertEquals(.89f, pan.positionAt(1, .5f), .001f)
+        assertEquals(.89f, pan.positionAt(2, -.5f), .001f)
+        assertEquals(.78f, pan.positionAt(1, 0f), .001f)
+        assertEquals(0f, pan.positionAt(0, 0f), .001f)
+        assertEquals(1f, pan.positionAt(2, 0f), .001f)
+        assertEquals(.5f, WallpaperPanState(1).position, .001f)
+    }
+
     @Test fun partialRevealAllowsHorizontalDragWithoutChangingFitMode() {
         org.junit.Assert.assertFalse(canPanRevealedWallpaper(0f))
         assertTrue(canPanRevealedWallpaper(.1f))

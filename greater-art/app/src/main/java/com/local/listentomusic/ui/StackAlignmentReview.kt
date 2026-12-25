@@ -81,6 +81,7 @@ internal fun StackAlignmentReview(
                 style = MaterialTheme.typography.titleLarge)
             LazyColumn(
                 Modifier.fillMaxWidth().weight(1f).testTag("STACK_ALIGNMENT_REVIEW_LIST"),
+                overscrollEffect = null,
             ) {
                 item(key = "summary") {
                     Column(Modifier.padding(bottom = GaSpacing.sm), verticalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {

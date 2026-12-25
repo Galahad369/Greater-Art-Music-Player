@@ -213,21 +213,10 @@ fun AppBackground(
                 primaryFrameReady = primaryFrameReady,
             )
 
-    // During list fling drop only the presentation surface. CURRENT_VIDEO shares the
-    // real player, so this cannot create/release a second decoder or a second timeline.
-    var videoSurfaceActive by remember { mutableStateOf(true) }
-    LaunchedEffect(scrolling) {
-        if (scrolling) {
-            videoSurfaceActive = false
-        } else {
-            delay(VIDEO_SURFACE_SETTLE_MS)
-            videoSurfaceActive = true
-        }
-    }
-    val liveVideoSurface =
-        tiledStack ||
-            mirrorCurrentVideoBackground ||
-            videoSurfaceActive && !scrolling && (attachCustomVideoBackground || usePrimaryVideoBackground)
+    // Scrolling is not a visibility change. Detaching a live texture here used
+    // to expose an unrelated backdrop and a new decoder shutter at every stop.
+    val liveVideoSurface = tiledStack || mirrorCurrentVideoBackground ||
+        attachCustomVideoBackground || usePrimaryVideoBackground
 
     Box(modifier.fillMaxSize().graphicsLayer()) {
         val videoFallback = mode == AppBackgroundMode.CUSTOM_VIDEO &&
@@ -503,17 +492,32 @@ private fun BackgroundVideo(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // An attached TextureView can still be showing Media3's black shutter. Wait for
+    // this surface, not the first frame that was already delivered to the dock.
+    var frameVisible by remember(backgroundPlayer, surfaceActive) { mutableStateOf(false) }
+    DisposableEffect(backgroundPlayer, surfaceActive) {
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() { frameVisible = true }
+        }
+        if (surfaceActive) backgroundPlayer.addListener(listener)
+        onDispose { backgroundPlayer.removeListener(listener) }
+    }
     DisposableEffect(backgroundPlayer) {
         onDispose { backgroundPlayer.release() }
     }
-    LaunchedEffect(backgroundPlayer, syncController, shouldPlay, lifecycleActive) {
+    LaunchedEffect(backgroundPlayer, syncController, shouldPlay, lifecycleActive, surfaceActive) {
         val primary = syncController
         if (primary == null) {
             backgroundPlayer.playWhenReady = shouldPlay && lifecycleActive
         } else {
             while (isActive) {
                 val targetPosition = primary.currentPosition.coerceAtLeast(0L)
-                if (abs(backgroundPlayer.currentPosition - targetPosition) > CURRENT_VIDEO_MIRROR_DRIFT_MS) {
+                // The initial seek is already queued. Do not keep flushing a decoder
+                // which hasn't delivered that frame or is still buffering a seek.
+                if (frameVisible && primary.playbackState == Player.STATE_READY &&
+                    backgroundPlayer.playbackState == Player.STATE_READY &&
+                    abs(backgroundPlayer.currentPosition - targetPosition) > CURRENT_VIDEO_MIRROR_DRIFT_MS
+                ) {
                     backgroundPlayer.seekTo(targetPosition)
                 }
                 if (backgroundPlayer.playbackParameters != primary.playbackParameters) {
@@ -583,6 +587,11 @@ private fun BackgroundVideo(
         },
         modifier = Modifier.fillMaxSize(),
     )
+    if (surfaceActive && !frameVisible) {
+        // Keep the video attached behind the fallback so its first frame can arrive.
+        if (syncController == null) DefaultMetalBackground()
+        else AmbientBackdropBox(syncController.currentMediaItem?.mediaId)
+    }
 }
 
 internal fun backgroundPanTranslationX(
@@ -629,5 +638,4 @@ private const val PRIMARY_VIDEO_HEAD_START_MS = 300L
 private const val CURRENT_VIDEO_MIRROR_SYNC_MS = 200L
 private const val CURRENT_VIDEO_MIRROR_DRIFT_MS = 90L
 /** After fling ends, wait a frame or two before re-attaching the wallpaper surface. */
-private const val VIDEO_SURFACE_SETTLE_MS = 80L
 private const val MAX_BACKGROUND_PIXELS = 1_600

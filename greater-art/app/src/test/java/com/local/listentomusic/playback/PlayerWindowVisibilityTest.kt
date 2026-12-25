@@ -193,6 +193,12 @@ class PlayerWindowVisibilityTest {
 
         PlayerWindowVisibility.libraryBackgroundReveal(true)
         assertFalse(PlayerWindowVisibility.dockedVisible.value)
+        assertTrue(PlayerWindowVisibility.dockSurfaceReserved.value)
+        PlayerWindowVisibility.windowFocus(false)
+        assertFalse(PlayerWindowVisibility.dockSurfaceReserved.value)
+        PlayerWindowVisibility.windowFocus(true)
+        assertTrue(PlayerWindowVisibility.dockSurfaceReserved.value)
+        assertFalse(PlayerWindowVisibility.dockedVisible.value)
 
         PlayerWindowVisibility.libraryBackgroundReveal(false)
         assertTrue(PlayerWindowVisibility.dockedVisible.value)

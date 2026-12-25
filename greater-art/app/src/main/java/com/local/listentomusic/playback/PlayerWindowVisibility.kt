@@ -84,8 +84,8 @@ internal object PlayerWindowVisibility {
             expandedVisible,
             windowFocused,
             stackTransportVisible,
-            libraryBackgroundRevealed,
         )
-        docked.value = dockReservation.value && !keyboard.value
+        // Hiding the dock during a pull must not hand its video surface to the wallpaper.
+        docked.value = dockReservation.value && !libraryBackgroundRevealed && !keyboard.value
     }
 }
