@@ -1,8 +1,10 @@
 # Greater Art Desktop handoff
 
+Current source: **0.1.35/code36, SOURCE_ONLY**. The Windows CodeQL pin now matches v4.39.7 in the shared workflow. Keep both version ledgers in the commit that updates both platforms. No desktop package was released.
+
 ## Installer extraction and CodeQL maintenance — November 7, 2026
 
-Current source: **0.1.34/code35, SOURCE_ONLY**. The Windows workflow uses the
+Previous source: **0.1.34/code35, SOURCE_ONLY**. The Windows workflow uses the
 official CodeQL v4.39.3 pin. PR #237 keeps exclusive creation of the embedded
 MSI and removes the folder argument from the internal extraction command.
 Run `Setup.exe --extract-msi` from an existing ordinary local directory; the
