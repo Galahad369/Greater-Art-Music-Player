@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.41 / code 459 — Android beta, SOURCE_ONLY.** Public tooling and tests only. The two unversioned dependency commits cannot pass the per-commit guard. Carry their exact files together, with independent desktop metadata. Run the API 36 dock test only on an isolated GitHub emulator. Require fresh results for all 15 tests, including focus, touchability and playback after both cancellations. The earlier dock failure is not a pass. This check does not verify device audio or a release APK.
+
 - **0.23.6 / code 424 — Android beta, SOURCE_ONLY.** A Stack used to replace the visible queue and Previous restarted the primary. Keep the primary at its place in the source list; indent companions and exclude them from transport. Keep the current group available when navigating away and back. The normal player has flat controls, a playing indicator and no panel shadows. Keep fullscreen contrast and the selected theme.
 - Integration: adapt only the queue and layout from the isolated UI commit 2d6d8a2 to the playback interfaces on main. The parallel audio branch also consumed 0.23.4 / 422 and has reached 0.23.5 / 423. Do not reuse those identities or publish a 0.23.4 build. When reconciling the audio branch, retain its channel routing and shared clock settings in the group snapshot. No device or mixed-audio acceptance is claimed here. The verified public APK is unchanged.
 

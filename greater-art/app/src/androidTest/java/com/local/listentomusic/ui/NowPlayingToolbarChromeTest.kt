@@ -84,8 +84,14 @@ class NowPlayingToolbarChromeTest {
         val minimumGapPx = buttons.first().boundsInRoot.width * (72f / 48f)
         assertTrue("Protect the 72dp center pull gesture: $gap", gap.width >= minimumGapPx - 1f)
         assertTrue("Keep the pull lane centered", kotlin.math.abs(gap.center.x - toolbar.center.x) <= 1.01f)
-        for (button in buttons) assertTrue("No action may overlap the pull gesture",
-            button.boundsInRoot.right <= gap.left + 1f || button.boundsInRoot.left >= gap.right - 1f)
+        for (button in buttons) {
+            val bounds = button.boundsInRoot
+            assertTrue("No action may overlap the pull gesture",
+                bounds.right <= gap.left + 1f || bounds.left >= gap.right - 1f)
+            assertEquals("No empty band above the actions", toolbar.top, bounds.top, 1f)
+            assertEquals("No empty band below the actions", toolbar.bottom, bounds.bottom, 1f)
+            assertEquals("Every action keeps a square touch area", bounds.height, bounds.width, 1f)
+        }
         for (side in buttons.chunked(3)) {
             val intervals = side.zipWithNext { left, right ->
                 right.boundsInRoot.center.x - left.boundsInRoot.center.x
@@ -93,7 +99,7 @@ class NowPlayingToolbarChromeTest {
             assertTrue("Distribute each group symmetrically: $intervals",
                 intervals.max() - intervals.min() <= 1.01f)
         }
-        checkToolbarPixels { bitmap ->
+        checkToolbarPixels(heightDp = 48) { bitmap ->
             val centerX = bitmap.width / 2
             assertEquals("Expanded toolbar must show the shared background", backdrop,
                 bitmap.getPixel(centerX, bitmap.height / 5))
@@ -158,7 +164,7 @@ class NowPlayingToolbarChromeTest {
 
     @Test fun fullscreenToolbarRetainsItsContrastScrim() {
         showToolbar(overlay = true)
-        checkToolbarPixels { bitmap ->
+        checkToolbarPixels(heightDp = 64) { bitmap ->
             assertNotEquals("Fullscreen controls still need a scrim over video", backdrop,
                 bitmap.getPixel(bitmap.width / 2, bitmap.height / 5))
         }
@@ -193,8 +199,8 @@ class NowPlayingToolbarChromeTest {
         }
     }
 
-    private fun checkToolbarPixels(check: (Bitmap) -> Unit) {
-        val bitmap = compose.onNodeWithTag("toolbar-content").assertHeightIsEqualTo(64.dp)
+    private fun checkToolbarPixels(heightDp: Int, check: (Bitmap) -> Unit) {
+        val bitmap = compose.onNodeWithTag("toolbar-content").assertHeightIsEqualTo(heightDp.dp)
             .captureToImage().asAndroidBitmap()
         try { check(bitmap) }
         finally { bitmap.recycle() }
