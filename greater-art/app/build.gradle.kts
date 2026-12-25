@@ -11,8 +11,13 @@ android {
         applicationId = "com.local.listentomusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 459
-        versionName = "0.23.41"
+        versionCode = 460
+        versionName = "0.23.42"
+        check(versionName?.startsWith("0.") == true) {
+            "Android is in beta. Reserve 1.x for the approved Google Play launch."
+        }
+        // Only an explicit local -P opts into the live-output trial, never a saved user property.
+        buildConfigField("boolean", "STACK_LIVE_OUTPUT", (gradle.startParameter.projectProperties["stackLiveOutput"] == "true").toString())
         buildConfigField("boolean", "STACK_PCM_PROTOTYPE", (providers.gradleProperty("stackPcmPrototype").orNull == "true").toString())
         buildConfigField("boolean", "STACK_PCM_PARALLEL", (providers.gradleProperty("stackPcmParallel").orNull == "true").toString())
 
@@ -111,6 +116,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:$media3Version")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.10.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

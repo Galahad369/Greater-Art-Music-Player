@@ -61,7 +61,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
@@ -357,9 +356,8 @@ fun LibraryScreen(
                         leadingIcon = { Icon(Icons.Rounded.Search, null) },
                         trailingIcon = if (state.query.isNotEmpty()) {
                             {
-                                IconButton(onClick = { onQueryChange("") }) {
-                                    Icon(Icons.Rounded.Clear, uiText(language, "Clear filter", "清除篩選"))
-                                }
+                                GaIconAction(Icons.Rounded.Clear, uiText(language, "Clear filter", "清除篩選"),
+                                    onClick = { onQueryChange("") })
                             }
                         } else null,
                         placeholder = { Text(uiText(language, "Filter library", "篩選音樂庫")) },
@@ -845,9 +843,7 @@ internal fun MediaFileRow(
         label = "library-row-actions-reveal",
     ) { open -> if (open) 1f else 0f }
     val density = LocalDensity.current
-    val addActionSize = 48.dp
-    val deleteActionSize = if (onDelete != null) 48.dp else 0.dp
-    val actionWidth = addActionSize + deleteActionSize
+    val actionWidth = GaControl.touchTarget * (if (onDelete == null) 1 else 2)
     val actionWidthPx = with(density) { actionWidth.toPx() }
     val rowShape = RoundedCornerShape(GaRadius.control)
     val rowOutline = if (isCurrent || isSelected) {
@@ -878,24 +874,18 @@ internal fun MediaFileRow(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
+            GaIconAction(
+                Icons.AutoMirrored.Rounded.PlaylistAdd, uiText(language, "Add to list", "加入列表"),
                 onClick = onAddToList,
                 enabled = actionsOpen,
-                modifier = Modifier.size(addActionSize).inspectElement("LIBRARY_ADD_TO_LIST", "Add ${file.name} to a song list"),
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    uiText(language, "Add to list", "加入列表"),
-                    Modifier.size(22.dp),
-                )
-            }
-            if (onDelete != null) IconButton(
+                modifier = Modifier.inspectElement("LIBRARY_ADD_TO_LIST", "Add ${file.name} to a song list"),
+            )
+            if (onDelete != null) GaIconAction(
+                Icons.Rounded.Delete, uiText(language, "Delete", "刪除"),
                 onClick = onDelete,
                 enabled = actionsOpen,
-                modifier = Modifier.size(deleteActionSize).inspectElement("LIBRARY_DELETE_INLINE", "Delete ${file.name}"),
-            ) {
-                Icon(Icons.Rounded.Delete, uiText(language, "Delete", "刪除"), Modifier.size(18.dp))
-            }
+                modifier = Modifier.inspectElement("LIBRARY_DELETE_INLINE", "Delete ${file.name}"),
+            )
         }
         Row(
             Modifier.fillMaxWidth()
@@ -963,12 +953,11 @@ internal fun MediaFileRow(
                 }
             }
             if (dragEnabled) Icon(Icons.Rounded.DragHandle, "Reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            IconButton(
+            GaIconAction(
+                Icons.Rounded.MoreVert, moreDescription,
                 onClick = onToggleActions,
-                modifier = Modifier.size(GaControl.touchTarget).inspectElement("MEDIA_MORE_BUTTON", "Actions for ${file.name}"),
-            ) {
-                Icon(Icons.Rounded.MoreVert, moreDescription)
-            }
+                modifier = Modifier.inspectElement("MEDIA_MORE_BUTTON", "Actions for ${file.name}"),
+            )
         }
     }
 }

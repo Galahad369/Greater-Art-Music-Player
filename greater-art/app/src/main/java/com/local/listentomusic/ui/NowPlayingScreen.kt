@@ -47,6 +47,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -55,6 +56,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -144,7 +146,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.runtime.derivedStateOf
-import com.local.listentomusic.ui.components.GaIconAction
 import com.local.listentomusic.playback.StackPlayback
 import com.local.listentomusic.playback.StackSession
 import com.local.listentomusic.playback.stackMappedPosition
@@ -205,6 +206,7 @@ import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.LocalLyrics
 import com.local.listentomusic.sleepTimerOptions
+import com.local.listentomusic.ui.components.GaIconAction
 import com.local.listentomusic.ui.components.ambientBackdrop
 import com.local.listentomusic.ui.components.adaptiveAmbientBackdrop
 import com.local.listentomusic.ui.theme.GaControl
@@ -214,6 +216,7 @@ import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.GaVideoOverlay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -1457,14 +1460,17 @@ private fun AudioPlayer(
     onLocateCurrent: () -> Unit,
     modifier: Modifier,
 ) {
-    var waveformLoading by remember(playback.currentPath) { mutableStateOf(true) }
+    val waveformLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var waveformLoading by remember(playback.currentPath, waveformLifecycle) { mutableStateOf(true) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
-    val waveform by produceState<FloatArray?>(null, playback.currentPath) {
+    val waveform by produceState<FloatArray?>(null, playback.currentPath, waveformLifecycle) {
         value = null
-        // Playback and artwork get the first frame; stale requests are cancelled by
-        // produceState when the user skips rapidly.
-        value = playback.currentPath?.let { onLoadWaveform(it) }
-        waveformLoading = false
+        waveformLifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (waveformLoading) {
+                value = playback.currentPath?.let { onLoadWaveform(it) }
+                waveformLoading = false
+            }
+        }
     }
     BoxWithConstraints(
         modifier = modifier,
@@ -2744,6 +2750,7 @@ internal fun NowPlayingTopBar(
         val compact = slots < essentialSlots
         val oneColumn = slots < 2
         val shape = RoundedCornerShape(GaRadius.chrome)
+        // Only fullscreen needs space around the contrast plate over the video.
         val rowHeight = if (fullscreen) 52.dp else GaControl.touchTarget
         val chrome = Modifier.fillMaxWidth()
             .padding(horizontal = outerPadding, vertical = if (fullscreen) 6.dp else 0.dp)
@@ -2814,7 +2821,7 @@ internal fun NowPlayingTopBar(
                         if (locked) "Unlock player controls" else "Lock player controls",
                         if (locked) "解鎖播放器控制" else "鎖定播放器控制"),
                     foreground = foregroundColor,
-                videoOverlay = overlay,
+                    videoOverlay = overlay,
                     inspectorId = "PLAYER_LOCK_BUTTON",
                     inspectorDescription = if (locked)
                         "Unlock Now Playing controls" else "Lock Now Playing controls",
@@ -2918,37 +2925,30 @@ internal fun NowPlayingTopBar(
             val right = listOf(lockSlot, fullscreenButton, closeButton)
             val touchPx = with(density) { GaControl.touchTarget.roundToPx() }
             val handlePx = with(density) { com.local.listentomusic.playback.EXPANDED_PULL_HANDLE_WIDTH_DP.dp.roundToPx() }
-            // The actual drag gesture occupies the centered 72dp lane through
-            // the first 52dp of this toolbar. Keep all 48dp actions outside it.
-            // Distribute each three-action side symmetrically; six perfectly
-            // uniform centers would overlap the pull gesture on phone widths.
+            // Keep a clear center lane, even when each side wraps independently.
+            // Allow a taller center label at large font scales, without shrinking its target.
             if (constraints.maxWidth < insetPx * 2 + touchPx * 2 + handlePx) {
                 Column(chrome, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),
+                        contentAlignment = Alignment.TopCenter) {
                         LocalToolbarCenter.current()
                     }
                     (left + right).forEach { it() }
                 }
             } else {
-                val gapPx = handlePx
-                val perSide = ((constraints.maxWidth - insetPx * 2 - gapPx) / 2 / touchPx).coerceIn(1, 3)
-                Row(chrome, verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        left.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
-                        }
-                    }
-                    Box(Modifier.width(with(density) { gapPx.toDp() })
-                        .height(rowHeight * ((3 + perSide - 1) / perSide)).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                val perSide = ((constraints.maxWidth - insetPx * 2 - handlePx) / 2 / touchPx).coerceIn(1, 3)
+                val rows = (left.size + perSide - 1) / perSide
+                Row(chrome, verticalAlignment = Alignment.CenterVertically) {
+                    ToolbarSide(left, perSide)
+                    Box(
+                        Modifier.width(with(density) { handlePx.toDp() })
+                            .heightIn(min = with(density) { (touchPx * rows).toDp() })
+                            .testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
                         LocalToolbarCenter.current()
                     }
-                    Column(Modifier.weight(1f)) {
-                        right.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
-                        }
-                    }
+                    ToolbarSide(right, perSide)
                 }
             }
         } else if (compact) {
@@ -2995,6 +2995,19 @@ internal fun NowPlayingTopBar(
                 fullscreenButton()
                 closeButton()
             }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ToolbarSide(actions: List<@Composable () -> Unit>, perRow: Int) {
+    Column(Modifier.weight(1f)) {
+        actions.chunked(perRow).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().height(GaControl.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) { row.forEach { it() } }
         }
     }
 }

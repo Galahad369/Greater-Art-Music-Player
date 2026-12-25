@@ -32,6 +32,7 @@ public final class StackOutputCaptureActivity extends Activity {
             };
             startForegroundService(new Intent(this, StackOutputCaptureService.class)
                 .putExtra("projection", consent).putExtra("name", getIntent().getStringExtra("name"))
+                .putExtra("stereo", getIntent().getBooleanExtra("stereo", false))
                 .putExtra("callback", callback));
         });
         setContentView(button);

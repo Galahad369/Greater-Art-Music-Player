@@ -22,6 +22,8 @@ import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.data.ScanResult
 import com.local.listentomusic.data.ThumbnailRepository
 import com.local.listentomusic.data.WaveformRepository
+import com.local.listentomusic.data.PlaybackDevicePower
+import com.local.listentomusic.data.playbackDevicePower
 import com.local.listentomusic.data.UserPreferences
 import com.local.listentomusic.data.PlayHistoryEntry
 import com.local.listentomusic.data.LibraryRowSize
@@ -37,6 +39,9 @@ import com.local.listentomusic.model.SortMode
 import com.local.listentomusic.model.loadLocalLyrics
 import com.local.listentomusic.playback.PlaybackService
 import com.local.listentomusic.playback.PlaybackConnection
+import com.local.listentomusic.playback.progressClockNeeded
+import com.local.listentomusic.playback.runPlaybackTicks
+import com.local.listentomusic.playback.waveformWarmupAllowed
 import com.local.listentomusic.playback.QueueStartOrder
 import com.local.listentomusic.playback.StackQueue
 import com.local.listentomusic.playback.StackQueueNavigation
@@ -50,6 +55,7 @@ import com.local.listentomusic.data.openMedia
 import com.local.listentomusic.data.deleteDocumentIdentity
 import com.local.listentomusic.data.exactDeleteLeaf
 import com.local.listentomusic.data.migrateLegacyMediaKey
+import com.local.listentomusic.data.toSavedTrack
 import com.local.listentomusic.data.storageVolumeRoots
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
@@ -61,6 +67,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -231,6 +244,15 @@ class MainViewModel internal constructor(
 
     private val _playback = MutableStateFlow(PlaybackUiState())
     val playback: StateFlow<PlaybackUiState> = _playback.asStateFlow()
+    private val devicePower = playbackDevicePower(application)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(), PlaybackDevicePower())
+    private val progressReaders = MutableStateFlow(0)
+    // Only timelines (and the live inspector) request a clock. The Library shell,
+    // window routing and playback history still receive every Media3/Stack event.
+    val displayedPlayback = playback.onStart {
+        progressReaders.update { it + 1 }
+        _controller.value?.let(::publishPlayback)
+    }.onCompletion { progressReaders.update { it - 1 } }
 
     // The playback service owns timer lifetime and monotonic clock; Activity
     // teardown must not silently abandon a pending sleep timer.
@@ -250,7 +272,6 @@ class MainViewModel internal constructor(
     private var rescanQueued = false
         private var durationProbeJob: Job? = null
         private var waveformWarmupJob: Job? = null
-        private var waveformAheadJob: Job? = null
     private var durationProbePath: String? = null
     private val probedDurations = mutableMapOf<String, Long>()
     private data class PendingPlay(val file: MediaFile, val keepActive: Boolean, val revision: Long, val singleFile: Boolean,
@@ -350,17 +371,20 @@ class MainViewModel internal constructor(
         connectController()
         // Also runs on service reconnection, not only on a new media-item event.
         if (!presentationOnly) waveformWarmupJob = viewModelScope.launch {
+            val warmupAllowed = combine(devicePower.map { it.charging }.distinctUntilChanged(),
+                com.local.listentomusic.playback.PlayerWindowVisibility.expandedShowing,
+                com.local.listentomusic.playback.StackPlayback.state.map { it.active }.distinctUntilChanged(),
+                ::waveformWarmupAllowed).distinctUntilChanged()
             combine(
                 _queue,
                 _library.map { it.files }.distinctUntilChanged(),
                 _playback.map { it.currentPath }.distinctUntilChanged(),
-                com.local.listentomusic.playback.PlayerWindowVisibility.expandedShowing,
-                com.local.listentomusic.playback.StackPlayback.state.map { it.active }.distinctUntilChanged(),
-            ) { queue, library, path, expanded, stackActive ->
+                warmupAllowed,
+            ) { queue, library, path, allowed ->
                 // Expanded Now Playing and Stack own the latency budget. Stack may
                 // already run eight decoders, so background future-track MediaCodec
                 // waveform work must not compete with active playback.
-                if (expanded || stackActive) emptyList()
+                if (!allowed) emptyList()
                 else com.local.listentomusic.model.waveformWarmupPaths(queue, library, path)
             }.distinctUntilChanged()
                 .collectLatest { upcoming ->
@@ -368,7 +392,7 @@ class MainViewModel internal constructor(
                     delay(700)
                     // One producer: future-track decoding cannot jump ahead of the current track.
                     upcoming.forEach {
-                        loadWaveform(it)
+                        loadWaveformData(it)
                         delay(300)
                     }
                 }
@@ -601,7 +625,15 @@ class MainViewModel internal constructor(
 
     fun thumbnailViewport(holder: String, visible: List<MediaFile>, adjacent: List<MediaFile>, scrolling: Boolean) =
         thumbnailRepository.setViewport(holder, visible, adjacent, scrolling)
-    suspend fun loadWaveform(path: String): FloatArray? {
+    // The overlay can outlive its Activity with the display off. Cancel a pending
+    // display decode on screen-off; the same track can request it again on wake.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    suspend fun loadWaveform(path: String): FloatArray? =
+        devicePower.map { it.interactive }.distinctUntilChanged()
+            .transformLatest<Boolean, FloatArray?> { interactive -> if (interactive) emit(loadWaveformData(path)) }
+            .first()
+
+    private suspend fun loadWaveformData(path: String): FloatArray? {
         val file = scannedFiles.firstOrNull { it.path == path } ?: _queue.value.firstOrNull { it.path == path }
         val source = file?.sourcePath ?: com.local.listentomusic.model.sourceMediaPath(path)
         // Stat the physical source even before scanning finishes. Never cache under 0/0.
@@ -1086,7 +1118,7 @@ class MainViewModel internal constructor(
             val id = java.util.UUID.randomUUID().toString()
             try {
                 preferences.saveStack(com.local.listentomusic.data.SavedStack(id, resolvedName,
-                    clean.map { com.local.listentomusic.data.SavedStackTrack(it.file.path, it.volume, it.muted, it.solo, it.offsetMs, it.alignmentScale, it.alignmentOffsetUs) },
+                    clean.map { it.toSavedTrack() },
                     primary?.takeIf { path -> clean.any { it.file.path == path } } ?: clean.first().file.path,
                     loop, cleanKeyword))
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -1283,11 +1315,10 @@ class MainViewModel internal constructor(
     private fun startTicker() {
         tickerJob?.cancel()
         tickerJob = viewModelScope.launch {
-            // Labels need only two updates per second. The old 4 Hz root-state churn
-            // made long library scrolling visibly hitch on mid-range phones.
-            while (true) {
+            combine(progressReaders, devicePower, playback.map { it.isPlaying && it.stackCount == 0 }.distinctUntilChanged()) {
+                readers, power, advancing -> progressClockNeeded(readers > 0, power.interactive, advancing)
+            }.runPlaybackTicks(500L, immediate = true) {
                 _controller.value?.let(::publishPlayback)
-                delay(500L)
             }
         }
     }

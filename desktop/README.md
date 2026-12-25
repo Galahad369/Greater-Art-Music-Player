@@ -38,6 +38,14 @@ Build-time dependencies are not installed app dependencies: Visual Studio C++/Wi
 - Native accessible button names/roles/bounds and keyboard transport/slider navigation; high contrast, fonts, partial six-language UI. Ctrl+click inspects a drawn control when Developer mode is enabled.
 - Original antialiased vector icons at physical DPI, multi-size application icon, compositor-paced marquee/control presentation and reused paint buffers. [Render checks and 180 Hz acceptance boundary](docs/HIGH_DPI_ICONS.md).
 
+## Planned one-click playback preset
+
+Save a named preset with several independent local queues and their levels. One click in the Windows app should start the preset through the existing Stack mixer. The first use case has four local lanes, including one that cycles a two-file queue. Keep each lane's play, pause, level and mute controls available. Clicking the preset again should reuse active lanes and show any missing sources.
+
+A preset can include optional video links. Open those in the user's browser as part of the same click and show when the browser still needs a Play click. Keep local playback offline. Keep the preset's start as a deliberate user action.
+
+Before delivery, test the exact Windows build with the full preset, an already active lane, a missing source and a second click. Compare memory use and audible playback with the separate-player setup. Check that regular playback and source quality still work.
+
 ## Build and verify
 
 ```powershell

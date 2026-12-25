@@ -76,7 +76,7 @@ internal object StackQueueNavigation {
         starting = queue
         try {
             // start() publishes the empty old session, then the new primary, synchronously.
-            if (!StackPlayback.start(slots.map { it.file })) return false
+            if (!StackPlayback.start(slots.map { it.file }, slots.associate { it.file.path to it.side })) return false
         } finally {
             starting = null
         }

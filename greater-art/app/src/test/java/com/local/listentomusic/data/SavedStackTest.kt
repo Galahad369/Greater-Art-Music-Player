@@ -1,9 +1,25 @@
 package com.local.listentomusic.data
 
+import com.local.listentomusic.model.StackAudioSide
+
 import org.junit.Assert.*
 import org.junit.Test
 
 class SavedStackTest {
+    @Test fun speakerPositionsSurviveSaveLoadAndFileReplacementWithoutChangingTiming() {
+        val left = mix.tracks[0].copy(side = StackAudioSide.LEFT)
+        val right = mix.tracks[1].copy(side = StackAudioSide.RIGHT, alignmentScale = 1.002, alignmentOffsetUs = -913.25)
+        val original = mix.copy(tracks = listOf(left, right))
+        val encoded = SavedStackCodec.encode(listOf(original))
+        val expected = original.copy(tracks = listOf(left.copy(path = "replacement"), right))
+        assertEquals(expected, SavedStackCodec.decode(encoded).single().replaceTrackFile(left.path, "replacement"))
+        assertEquals(original, SavedStackCodec.decode(encoded).single())
+        val unrecognized = SavedStackCodec.decode(encoded.replace("~LEFT", "~UNKNOWN")).single()
+        assertEquals(listOf(left.copy(side = StackAudioSide.STEREO), right), unrecognized.tracks)
+        val legacy = SavedStackCodec.encode(listOf(mix))
+        assertFalse(legacy.contains("~STEREO"))
+        assertTrue(SavedStackCodec.decode(legacy).single().tracks.all { it.side == StackAudioSide.STEREO })
+    }
     @Test fun fractionalInstrumentTimingMapsSurviveSaveReload() {
         val aligned = mix.copy(tracks = mix.tracks.map { it.copy(offsetMs = 713, alignmentScale = 1.002, alignmentOffsetUs = 713245.125) })
         assertEquals(aligned, SavedStackCodec.decode(SavedStackCodec.encode(listOf(aligned))).single())

@@ -1,6 +1,8 @@
 package com.local.listentomusic.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -13,12 +15,32 @@ import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.playback.StackAlignment
 import com.local.listentomusic.playback.StackAlignmentMethod
 import com.local.listentomusic.playback.StackAlignmentProgress
+import com.local.listentomusic.playback.StackPictureAlternative
 import com.local.listentomusic.playback.StackSlot
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 class StackAlignmentReviewTest {
+    @Test fun approximateRowIsOptInAndOnlyExplicitChoiceReachesApply() {
+        val slots = listOf(slot("/leader"), slot("/optional", 87.0), slot("/ordinary"))
+        val exact = StackAlignment(0, 1.0, true)
+        val progress = StackAlignmentProgress(total = 2, matched = 1, primaryPath = "/leader",
+            paths = slots.map { it.file.path }, method = StackAlignmentMethod.PICTURE,
+            proposal = mapOf("/ordinary" to exact), eligiblePaths = slots.drop(1).map { it.file.path },
+            pictureAlternatives = mapOf("/optional" to StackPictureAlternative(exact, 12_500.0)))
+        val applied = mutableListOf<Set<String>>()
+        compose.setContent { StackAlignmentReview(AppLanguage.ENGLISH, slots, progress, {}, { applied += it }, {}, {}) }
+        val tag = "STACK_ALIGNMENT_APPROXIMATE_/optional"
+        compose.onNodeWithTag("STACK_ALIGNMENT_REVIEW_LIST").performScrollToNode(hasTestTag(tag))
+        compose.onNodeWithTag(tag).assertIsOff()
+        compose.onNodeWithTag("STACK_ALIGNMENT_APPLY").assertTextContains("Apply timing (1)").performClick()
+        compose.onNodeWithTag(tag).performClick().assertIsOn()
+        compose.onNodeWithTag("STACK_ALIGNMENT_APPLY").assertTextContains("Apply timing (2)").performClick()
+        compose.onNodeWithTag(tag).performClick().assertIsOff()
+        compose.runOnIdle { assertEquals(listOf(emptySet<String>(), setOf("/optional")), applied) }
+    }
+
     @Test fun pictureTimeoutAndReadFailureShowTheirActualReasonsAndKeepManualControls() {
         val slots = listOf(slot("/reference.mp4"), slot("/timeout.mp4"), slot("/unreadable.mp4"))
         val progress = StackAlignmentProgress(total = 2, completed = 2, matched = 0,

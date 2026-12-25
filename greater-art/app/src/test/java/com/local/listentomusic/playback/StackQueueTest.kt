@@ -2,6 +2,7 @@ package com.local.listentomusic.playback
 
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.MediaKind
+import com.local.listentomusic.model.StackAudioSide
 import com.local.listentomusic.model.queueEntries
 import com.local.listentomusic.model.visibleQueueRows
 import org.junit.Assert.*
@@ -53,14 +54,15 @@ class StackQueueTest {
     }
 
     @Test fun reenterUsesTheSamePrimaryTimingAndMixControls() {
-        val harmony = StackSlot(song("voice"), volume = .4f, muted = true,
+        val harmony = StackSlot(song("voice"), side = StackAudioSide.LEFT, volume = .4f, muted = true,
             offsetMs = 203, alignmentOffsetUs = 202750.0, alignmentScale = 1.001)
-        val lead = StackSlot(song("lead"), solo = true)
+        val lead = StackSlot(song("lead"), side = StackAudioSide.RIGHT, solo = true)
         val mix = StackSession(listOf(harmony, lead), "lead", loopEnabled = true)
         val queue = StackQueue.create(listOf(song("before"), lead.file, harmony.file, song("after")), mix)
         val commands = mutableListOf<String>()
         try {
-            StackPlayback.startCommand = { files ->
+            StackPlayback.startCommand = { files, sides ->
+                assertEquals(mapOf("lead" to StackAudioSide.RIGHT, "voice" to StackAudioSide.LEFT), sides)
                 assertEquals(listOf(lead.file, harmony.file), files)
                 StackPlayback.publish(StackSession())
                 StackPlayback.publish(mix)
@@ -70,7 +72,8 @@ class StackQueueTest {
             StackPlayback.muteCommand = { commands.add("mute $it") }
             StackPlayback.soloCommand = { commands.add("solo $it") }
             StackPlayback.loopCommand = { commands.add("loop $it") }
-            StackPlayback.alignmentsCommand = { mappings ->
+            StackPlayback.alignmentsCommand = { mappings, fromReview ->
+                assertFalse("Restoring a saved queue is not a new Apply", fromReview)
                 val voice = mappings.getValue("voice")
                 assertEquals(202750.0, voice.offsetUs, 0.0)
                 assertEquals(1.001, voice.timeScale, 0.0)
