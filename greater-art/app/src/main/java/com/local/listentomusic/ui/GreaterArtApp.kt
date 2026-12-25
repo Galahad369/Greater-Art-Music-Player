@@ -134,38 +134,26 @@ fun GreaterArtApp(
     val graph by viewModel.graph.collectAsStateWithLifecycle()
     val graphLoading by viewModel.graphLoading.collectAsStateWithLifecycle()
     val graphError by viewModel.graphError.collectAsStateWithLifecycle()
-    val wallpaperPan = rememberWallpaperPanState()
-    val wallpaperSourceKey = when (settings.backgroundMode) {
-        AppBackgroundMode.ADAPTIVE_DYNAMIC -> "adaptive:${playback.currentPath.orEmpty()}"
-        AppBackgroundMode.AMBIENT -> "ambient:${playback.currentPath.orEmpty()}"
-        AppBackgroundMode.DEFAULT -> "default"
-        AppBackgroundMode.CUSTOM_IMAGE -> "image:${settings.customBackgroundImageUri.orEmpty()}"
-        AppBackgroundMode.CUSTOM_VIDEO -> "video:${settings.customBackgroundVideoUri.orEmpty()}"
-        AppBackgroundMode.CURRENT_VIDEO -> "current:${playback.currentPath.orEmpty()}"
-    }
-    LaunchedEffect(wallpaperSourceKey) { wallpaperPan.center() }
+    val wallpaperPan by androidx.compose.runtime.rememberUpdatedState(
+        rememberWallpaperPanState(libraryPager.settledPage)
+    )
     val ambientArtwork by produceState<android.graphics.Bitmap?>(null, playback.currentPath,
         settings.backgroundMode, expandedPlayerVisible, settings.localOverrides[playback.currentPath]) {
         value = null
         if (settings.backgroundMode in listOf(AppBackgroundMode.ADAPTIVE_DYNAMIC, AppBackgroundMode.AMBIENT) && !expandedPlayerVisible)
             value = viewModel.loadCurrentArtwork(playback.currentPath, cachedOnly = true)
     }
-    val backgroundHorizontalPosition = androidx.compose.runtime.remember(wallpaperPan, screen) {
-        { if (screen == Screen.LIBRARY) wallpaperPan.position else 0.5f }
-    }
     val navigationScope = rememberCoroutineScope()
     val libraryBackgroundReveal = rememberLibraryBackgroundRevealState()
-    // Preserve the original Stack | All songs | Nodes wallpaper motion while the sheet
-    // is closed. As soon as reveal starts, freeze that framing so vertical reveal cannot
-    // move the wallpaper; at full reveal horizontal gestures own WallpaperPanState.
-    androidx.compose.runtime.SideEffect {
-        if (screen == Screen.LIBRARY && shouldSyncWallpaperPanToPager(libraryBackgroundReveal.fraction)) {
-            wallpaperPan.setPosition(
-                libraryPagerBackgroundPosition(
-                    libraryPager.currentPage,
-                    libraryPager.currentPageOffsetFraction,
-                ),
-            )
+    // Follow the pager during a swipe without writing transient motion into the chosen crop.
+    val backgroundHorizontalPosition = remember(libraryPager, libraryBackgroundReveal, screen) {
+        {
+            when {
+                screen != Screen.LIBRARY -> 0.5f
+                shouldSyncWallpaperPanToPager(libraryBackgroundReveal.fraction) ->
+                    wallpaperPan.positionAt(libraryPager.currentPage, libraryPager.currentPageOffsetFraction)
+                else -> wallpaperPan.position
+            }
         }
     }
     LaunchedEffect(libraryPager.currentPage) { if (libraryPager.currentPage == 2) viewModel.requestGraph() }
@@ -269,9 +257,20 @@ fun GreaterArtApp(
             // The expanded player fully covers MainActivity. Do not leave the independent
             // CURRENT_VIDEO/CUSTOM_VIDEO wallpaper decoder running underneath it: fast queue
             // flings then compete with two video decoders plus Compose/GPU work.
+            // Keep the pending video's cover out of the app theme. A new media ID
+            // must never show the last track's cover, even for one composition.
+            val pendingCover = if (settings.backgroundMode == AppBackgroundMode.CURRENT_VIDEO &&
+                playback.isVideo && !expandedPlayerVisible && screen != Screen.SETTINGS
+            ) {
+                androidx.compose.runtime.key(playback.currentPath, settings.localOverrides[playback.currentPath]) {
+                    produceState<android.graphics.Bitmap?>(null) {
+                        value = viewModel.loadCurrentArtwork(playback.currentPath, cachedOnly = true)
+                    }.value
+                }
+            } else null
             AppBackground(
                 preferences = settings,
-                ambientArtwork = ambientArtwork,
+                ambientArtwork = if (settings.backgroundMode == AppBackgroundMode.CURRENT_VIDEO) pendingCover else ambientArtwork,
                 currentPath = playback.currentPath,
                 isVideo = playback.isVideo,
                 controller = controller,
@@ -348,6 +347,7 @@ fun GreaterArtApp(
                         wallpaperDimAlpha = libraryWallpaperDimAlpha,
                         wallpaperDimColor = libraryWallpaperDimColor,
                         wallpaperPan = wallpaperPan,
+                        showHandle = !expandedPlayerVisible,
                         backgroundScaleMode = settings.backgroundScaleMode,
                         // Keep the reveal/pure-wallpaper gesture surface full-screen.
                         // Only the translated foreground respects the Mini Window dock.

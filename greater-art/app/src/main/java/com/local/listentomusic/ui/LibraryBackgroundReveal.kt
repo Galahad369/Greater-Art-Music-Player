@@ -33,11 +33,15 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.local.listentomusic.data.BackgroundScaleMode
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -85,9 +89,17 @@ internal fun shouldSyncWallpaperPanToPager(revealFraction: Float): Boolean =
     revealFraction <= 0.001f
 
 @Stable
-internal class WallpaperPanState {
-    var position by mutableFloatStateOf(0.5f)
+internal class WallpaperPanState(private val page: Int = 1) {
+    var position by mutableFloatStateOf(libraryPagerBackgroundPosition(page, 0f))
         private set
+
+    // Only a completed page change replaces the chosen crop. A cancelled swipe
+    // traverses the same path backwards, even after the halfway page flip.
+    internal fun positionAt(currentPage: Int, offset: Float): Float {
+        val progress = libraryPagerNavigationPosition(currentPage, offset)
+        val remaining = (1f - abs(progress - page)).coerceAtLeast(0f)
+        return progress / 2f + (position - page / 2f) * remaining
+    }
 
     internal fun dragBy(deltaPx: Float, viewportWidthPx: Float, scaleMode: BackgroundScaleMode) {
         if (viewportWidthPx <= 0f || deltaPx == 0f) return
@@ -103,17 +115,20 @@ internal class WallpaperPanState {
 }
 
 @Composable
-internal fun rememberWallpaperPanState(): WallpaperPanState = remember { WallpaperPanState() }
+internal fun rememberWallpaperPanState(page: Int): WallpaperPanState = remember(page) { WallpaperPanState(page) }
 
 @Stable
 internal class LibraryBackgroundRevealState {
     private val animation = Animatable(0f)
+    private var motion: Job? = null
 
     var fraction by mutableFloatStateOf(0f)
         private set
 
     internal fun dragBy(deltaPx: Float, maxPx: Float): Float {
         if (maxPx <= 0f || deltaPx == 0f) return 0f
+        motion?.cancel()
+        motion = null
         val before = fraction
         fraction = (before + deltaPx / maxPx).coerceIn(0f, 1f)
         return (fraction - before) * maxPx
@@ -123,33 +138,26 @@ internal class LibraryBackgroundRevealState {
         target: Float = libraryBackgroundRevealTarget(fraction),
         velocityPxPerSecond: Float = 0f,
         maxPx: Float = 1f,
-    ) {
-        animation.snapTo(fraction)
-        val initialVelocity = if (maxPx > 0f) velocityPxPerSecond / maxPx else 0f
-        animation.animateTo(
-            targetValue = target.coerceIn(0f, 1f),
-            animationSpec = spring(
-                stiffness = Spring.StiffnessMedium,
-                dampingRatio = Spring.DampingRatioNoBouncy,
-            ),
-            initialVelocity = initialVelocity,
-        ) {
-            fraction = value.coerceIn(0f, 1f)
+        stiffness: Float = Spring.StiffnessMedium,
+    ) = coroutineScope {
+        motion?.cancel()
+        // Own only the spring, never cancel the nested-scroll caller or gesture scope.
+        motion = launch(start = CoroutineStart.UNDISPATCHED) {
+            animation.snapTo(fraction)
+            animation.animateTo(
+                targetValue = target.coerceIn(0f, 1f),
+                animationSpec = spring(stiffness = stiffness, dampingRatio = Spring.DampingRatioNoBouncy),
+                initialVelocity = if (maxPx > 0f) velocityPxPerSecond / maxPx else 0f,
+            ) {
+                fraction = value.coerceIn(0f, 1f)
+            }
         }
     }
 
-    internal suspend fun toggle() {
-        animation.snapTo(fraction)
-        animation.animateTo(
-            targetValue = if (fraction >= 0.5f) 0f else 1f,
-            animationSpec = spring(
-                stiffness = Spring.StiffnessMediumLow,
-                dampingRatio = Spring.DampingRatioNoBouncy,
-            ),
-        ) {
-            fraction = value.coerceIn(0f, 1f)
-        }
-    }
+    internal suspend fun toggle() = settle(
+        target = if (fraction >= 0.5f) 0f else 1f,
+        stiffness = Spring.StiffnessMediumLow,
+    )
 }
 
 @Composable
@@ -164,6 +172,7 @@ internal fun LibraryFamilyWithBackgroundReveal(
     wallpaperDimColor: Color,
     wallpaperPan: WallpaperPanState,
     backgroundScaleMode: BackgroundScaleMode,
+    showHandle: Boolean,
     modifier: Modifier = Modifier,
     foregroundModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
@@ -178,8 +187,8 @@ internal fun LibraryFamilyWithBackgroundReveal(
         val viewportWidthPx = with(density) { maxWidth.toPx() }
         val minRevealPx = with(density) { LIBRARY_BACKGROUND_REVEAL_MIN_DP.dp.toPx() }
         val maxRevealPx = libraryBackgroundRevealMaxPx(viewportHeightPx, minRevealPx)
-        val revealOffsetPx = libraryBackgroundRevealOffsetPx(reveal.fraction, maxRevealPx)
-        val revealHeight = with(density) { revealOffsetPx.toDp() }
+        // Sample at layout time. Both hit regions must share the exact same pixel edge.
+        fun edge() = libraryBackgroundRevealOffsetPx(reveal.fraction, maxRevealPx).roundToInt()
         val scope = rememberCoroutineScope()
 
         val nestedScrollConnection = remember(reveal, maxRevealPx) {
@@ -211,14 +220,8 @@ internal fun LibraryFamilyWithBackgroundReveal(
                     return if (available.y != 0f) Velocity(0f, available.y) else Velocity.Zero
                 }
 
-                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                    if (reveal.fraction > 0f || available.y > 0f) {
-                        val target = libraryBackgroundFlingTarget(available.y, reveal.fraction)
-                        reveal.settle(target, available.y, maxRevealPx)
-                        return if (available.y != 0f) Velocity(0f, available.y) else Velocity.Zero
-                    }
-                    return Velocity.Zero
-                }
+                // Only user input moves the sheet, so onPreFling owns its one settle.
+                // Residual velocity at row zero (or after a re-grab) must not start another.
             }
         }
 
@@ -232,7 +235,11 @@ internal fun LibraryFamilyWithBackgroundReveal(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(revealHeight)
+                    .layout { measurable, constraints ->
+                        val height = edge().coerceIn(0, constraints.maxHeight)
+                        val child = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                        layout(child.width, height) { child.place(0, 0) }
+                    }
                     .pointerInput(reveal, wallpaperPan, maxRevealPx, viewportWidthPx, backgroundScaleMode) {
                         var totalX = 0f
                         var totalY = 0f
@@ -268,11 +275,11 @@ internal fun LibraryFamilyWithBackgroundReveal(
                             onDragEnd = {
                                 if (axis == WallpaperGestureAxis.VERTICAL) {
                                     val target = libraryBackgroundRecoveryTarget(totalY, reveal.fraction)
-                                    scope.launch { reveal.settle(target) }
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) { reveal.settle(target) }
                                 }
                             },
                             onDragCancel = {
-                                if (axis == WallpaperGestureAxis.VERTICAL) scope.launch { reveal.settle() }
+                                if (axis == WallpaperGestureAxis.VERTICAL) scope.launch(start = CoroutineStart.UNDISPATCHED) { reveal.settle() }
                             },
                         )
                     }
@@ -288,7 +295,7 @@ internal fun LibraryFamilyWithBackgroundReveal(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .offset { IntOffset(0, revealOffsetPx.roundToInt()) },
+                    .offset { IntOffset(0, edge()) },
             ) {
                 Box(
                     Modifier
@@ -313,7 +320,7 @@ internal fun LibraryFamilyWithBackgroundReveal(
 
                 // This grab zone travels with the Library sheet. At full reveal it is
                 // completely outside the clipped viewport, leaving only raw wallpaper.
-                Box(
+                if (showHandle) Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth(0.46f)
@@ -329,9 +336,9 @@ internal fun LibraryFamilyWithBackgroundReveal(
                                 },
                                 onDragEnd = {
                                     val target = libraryBackgroundRecoveryTarget(totalDragPx, reveal.fraction)
-                                    scope.launch { reveal.settle(target) }
+                                    scope.launch(start = CoroutineStart.UNDISPATCHED) { reveal.settle(target) }
                                 },
-                                onDragCancel = { scope.launch { reveal.settle() } },
+                                onDragCancel = { scope.launch(start = CoroutineStart.UNDISPATCHED) { reveal.settle() } },
                             )
                         }
                         .inspectElement(
