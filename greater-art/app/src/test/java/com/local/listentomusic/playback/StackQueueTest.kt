@@ -116,4 +116,85 @@ class StackQueueTest {
         assertEquals(3, restored.index)
         assertEquals(edited, restored.files)
     }
+
+    @Test fun restoringFoldedTakeAfterReorderKeepsBothOrdinaryRepeatsAndTheMarkedRow() {
+        val mix = group("lead", "voice", "third")
+        val lead = song("lead")
+        val voice = song("voice")
+        val repeatLead = lead.copy(name = "second lead")
+        val repeatVoice = voice.copy(name = "second voice")
+        val tail = song("tail")
+        val queue = StackQueue.create(listOf(lead, voice, song("third"), tail, repeatLead, repeatVoice), mix)
+        val edited = queue.withOrder(listOf(repeatLead, lead, tail, repeatVoice), 1)
+        val restored = edited.update(group("lead", "third"))
+        assertEquals(1, restored.index)
+        assertEquals(listOf(repeatLead, lead, voice, tail, repeatVoice), restored.files)
+        val folded = restored.update(mix)
+        assertEquals(edited.files, folded.files)
+        assertEquals(edited.index, folded.index)
+    }
+
+    @Test fun repeatedEditsKeepActualFoldsButNeverResurrectFilteredOrAbsentRows() {
+        val mix = group("lead", "voice", "third", "outside")
+        val queue = StackQueue.create(listOf("voice", "lead", "third", "removed", "tail").map(::song), mix)
+        val edited = queue.withOrder(listOf(song("tail"), song("lead")), 1)
+            .withOrder(listOf(song("lead"), song("tail")), 0)
+        val restored = edited.update(group("lead", "third"))
+        assertEquals(listOf("voice", "lead", "tail"), restored.files.map { it.path })
+        assertEquals(1, restored.index)
+    }
+
+    @Test fun unlistedCompanionNeverConsumesAnExplicitRepeatAfterAnEdit() {
+        val mix = group("lead", "voice", "outside")
+        val queue = StackQueue.create(listOf(song("lead"), song("voice")), mix)
+        val edited = queue.withOrder(listOf(song("outside"), song("lead")), 1)
+        val removed = edited.update(group("lead", "voice"))
+        assertEquals(edited.files, removed.files)
+        assertEquals(edited.files, removed.update(mix).files)
+    }
+
+    @Test fun promotedVisualKeepsTheOriginalLeadOccurrenceAcrossTwoEdits() {
+        val mix = group("lead", "voice", "third")
+        val lead = song("lead")
+        val voice = song("voice")
+        val repeatVoice = voice.copy(name = "ordinary voice")
+        val tail = song("tail")
+        val queue = StackQueue.create(listOf(lead, voice, song("third"), tail, repeatVoice), mix)
+        val promoted = queue.update(mix.copy(primaryPath = "voice"))
+        val edited = promoted.withOrder(listOf(tail, voice, repeatVoice), 1)
+            .withOrder(listOf(repeatVoice, tail, voice), 2)
+        val removed = edited.update(group("voice", "third"))
+        assertEquals(listOf(repeatVoice, tail, lead, voice), removed.files)
+        assertEquals(3, removed.index)
+        val switchedBack = removed.update(mix).update(group("lead", "third"))
+        assertEquals(listOf(repeatVoice, tail, lead, voice), switchedBack.files)
+        assertEquals(2, switchedBack.index)
+    }
+
+    @Test fun promotingARealTakeDoesNotTurnAnOutsideLeadIntoAPlaylistRow() {
+        val mix = group("outside", "voice", "third")
+        val queue = StackQueue.create(listOf("voice", "third", "tail").map(::song), mix)
+        val promoted = queue.update(mix.copy(primaryPath = "voice"))
+            .withOrder(listOf(song("tail"), song("voice")), 1)
+        val removed = promoted.update(group("voice", "third"))
+        assertEquals(listOf("tail", "voice"), removed.files.map { it.path })
+        assertEquals(1, removed.index)
+        val switchedBack = removed.update(mix).update(group("outside", "third"))
+        assertEquals(listOf("tail", "outside", "voice"), switchedBack.files.map { it.path })
+        assertEquals(1, switchedBack.index)
+    }
+
+    @Test fun addingAnOutsideTakeKeepsTheSurvivingAnchorAfterAVisualChange() {
+        val mix = group("lead", "voice", "third", "drums")
+        val queue = StackQueue.create(listOf("lead", "voice", "third", "drums", "tail").map(::song), mix)
+        val edited = queue.withOrder(listOf(song("tail"), song("lead")), 1)
+        val surviving = edited.update(group("voice", "drums"))
+        assertEquals(listOf("tail", "lead", "voice", "third"), surviving.files.map { it.path })
+        val promoted = surviving.update(group("drums", "voice"))
+        assertEquals(listOf("tail", "lead", "drums", "third"), promoted.files.map { it.path })
+        assertEquals(2, promoted.index)
+        val expanded = promoted.update(group("drums", "voice", "outside"))
+        assertEquals(promoted.files, expanded.files)
+        assertEquals(promoted.index, expanded.index)
+    }
 }

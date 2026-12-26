@@ -17,7 +17,11 @@ internal class StackQueue private constructor(
 ) {
     // After a playlist edit, source already contains one collapsed Stack entry.
     // Its position, not the first matching path, identifies it among explicit repeats.
-    private data class EditedOrder(val marker: Int, val folded: Set<String>)
+    private data class EditedOrder(
+        val marker: Int,
+        val folded: Set<String>,
+        val occurrences: List<MediaFile>,
+    )
 
     fun update(stack: StackSession): StackQueue {
         if (stack.slots.size == members.size && stack.slots.all { it.file.path in members }) {
@@ -31,22 +35,42 @@ internal class StackQueue private constructor(
             val primary = stack.slots.firstOrNull { it.file.path == stack.primaryPath }?.file
                 ?: stack.slots.first().file
             val paths = stack.slots.mapTo(mutableSetOf()) { it.file.path }
+            // Retain the surviving anchor through later visual changes.
+            val key = anchor.takeIf { it in paths } ?: primary.path
             val newlyFolded = (paths - edited.folded).toMutableSet()
             val changed = ArrayList<MediaFile>(source.size)
             var position = 0
             for ((i, file) in source.withIndex()) {
                 if (i == edited.marker) {
+                    val pivot = edited.occurrences.indexOfFirst { it.path == key }
                     position = changed.size
-                    changed.add(primary)
+                    for ((j, take) in edited.occurrences.withIndex()) {
+                        if (take.path in paths) continue
+                        changed.add(take)
+                        if (j < pivot) position++
+                    }
+                    changed.add(position, primary)
                 } else if (!newlyFolded.remove(file.path)) changed.add(file)
             }
-            return StackQueue(source, anchor, paths, changed, position, edited)
+            return StackQueue(source, key, paths, changed, position, edited)
         }
         return create(source, stack, anchor.takeIf { id -> stack.slots.any { it.file.path == id } })
     }
 
-    fun withOrder(ordered: List<MediaFile>, position: Int): StackQueue =
-        StackQueue(ordered, ordered[position].path, members, ordered, position, EditedOrder(position, members))
+    fun withOrder(ordered: List<MediaFile>, position: Int): StackQueue {
+        // Keep the actual folded occurrences, including the old lead if present.
+        // A displayed primary is not evidence that it ever had a playlist row.
+        val remaining = (members - edited?.folded.orEmpty()).toMutableSet()
+        val occurrences = mutableListOf<MediaFile>()
+        for ((i, file) in source.withIndex()) {
+            if (edited != null && i == edited.marker) {
+                edited.occurrences.filterTo(occurrences) { it.path in members }
+            } else if (remaining.remove(file.path)) {
+                occurrences.add(file)
+            }
+        }
+        return StackQueue(ordered, anchor, members, ordered, position, EditedOrder(position, members, occurrences))
+    }
 
     companion object {
         fun create(source: List<MediaFile>, stack: StackSession, anchor: String? = null): StackQueue {

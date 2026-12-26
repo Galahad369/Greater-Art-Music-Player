@@ -481,6 +481,7 @@ fun LibraryScreen(
                     }
                     LazyColumn(
                         state = listState,
+                        overscrollEffect = null,
                         modifier = Modifier.fillMaxSize().inspectElement("LIBRARY_LIST", "Virtualized ordered media rows"),
                         contentPadding = PaddingValues(
                             top = 4.dp,

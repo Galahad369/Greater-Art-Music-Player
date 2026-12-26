@@ -16,10 +16,15 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.43 (code 461)**
+Current source: **0.23.53 (code 471)**
+Allowed consumed transition: **0.23.43 (code 461) -> 0.23.53 (code 471)**
+Separate builds consumed codes 462–468. The second parent carries Library updates 0.23.51 and 0.23.52 (469 and 470).
 Allowed series transition: **1.22.85 -> 0.22.85**
 Allowed consumed transition: **0.22.85 (code 407) -> 0.23.6 (code 424)**
 The intervening 408–423 identities were already reserved before the queue change; see the side-branch ledger below.
+Allowed consumed transition: **0.23.41 (code 459) -> 0.23.51 (code 469)**
+Separate beta candidates consumed 0.23.42 through 0.23.50 (codes 460–468). Reserve those identities without importing their features.
+
 Allowed consumed transition: **0.23.6 (code 424) -> 0.23.41 (code 459)**
 The parallel beta ledger already consumed 0.23.7 through 0.23.40 (codes 425–458 respectively). These are reserved identities only. This public test and tooling change does not include those builds or their app behavior.
 
@@ -599,3 +604,6 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.41 (code 459): Update Gradle and CI pins from #260/#261, and test fullscreen and real dock recovery from #247 on an isolated API 36 emulator. No player changes. SOURCE_ONLY.
 - 0.23.42 (code 460): Reconcile the public beta with the full Now Playing queue. Restore channel placement by track when starting or returning to a saved mix. Keep experimental live output off by default. SOURCE_ONLY.
 - 0.23.43 (code 461): Keep the exact Stack occurrence after queue edits. Check small short-track speed estimates against every native attack before revising the rate. SOURCE_ONLY.
+- 0.23.51 (code 469): Keep the wallpaper crop during Library pulls, wait for a first video frame and remove competing list stretch in Library and Alignment Review. SOURCE_ONLY.
+- 0.23.52 (code 470): Cover cold video startup with the current item's cached artwork, or the themed wallpaper when no artwork exists. SOURCE_ONLY.
+- 0.23.53 (code 471): Preserve the Library pull and Alignment Review fixes. Restore folded queue entries after edits and cross-check long-song Sound timing against six native attacks. Shared output remains opt-in. SOURCE_ONLY.

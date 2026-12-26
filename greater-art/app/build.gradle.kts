@@ -11,8 +11,8 @@ android {
         applicationId = "com.local.listentomusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 461
-        versionName = "0.23.43"
+        versionCode = 471
+        versionName = "0.23.53"
         check(versionName?.startsWith("0.") == true) {
             "Android is in beta. Reserve 1.x for the approved Google Play launch."
         }
