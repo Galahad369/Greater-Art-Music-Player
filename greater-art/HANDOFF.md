@@ -10,6 +10,7 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.58 / code 476 — Android beta, SOURCE_ONLY.** Use the application context when the launcher widget connects to Media3 after process death. Show feedback on widget titles and transport controls. In Now Playing, animate the Play/Pause icon only, use a stationary tint with reduced motion and outline keyboard focus. Check cold start with a widget present, hold/cancel and rapid taps. This focused update does not import the separate Stack draft or later private storage formats. Do not use it as an upgrade over another beta line.
 - **0.23.52 / code 470 — Android beta, SOURCE_ONLY.** An immediate pull after starting a video in a cold process exposed the flat, empty Ambient palette in 0.23.51. Show the selected video's cached artwork or a themed backdrop until the mirror presents a frame. Recheck the first pull after process restart as well as the return from Settings.
 
 - **0.23.51 / code 469 — Android beta, SOURCE_ONLY.** A Library pull keeps the dock surface reserved and preserves the wallpaper crop until a page change. The video mirror covers its startup shutter and waits for a first frame before correcting drift. Recheck cold and warm pulls, reversals and a long Alignment Review list. No audio alignment change or public APK.

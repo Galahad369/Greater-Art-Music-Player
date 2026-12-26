@@ -34,6 +34,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -150,6 +151,7 @@ import com.local.listentomusic.playback.StackSession
 import com.local.listentomusic.playback.stackMappedPosition
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -2406,16 +2408,32 @@ internal fun PlayerBottomControls(
             modifier = Modifier.size(GaControl.touchTarget).inspectElement("PREVIOUS_BUTTON", "Previous media or restart current")) {
             Icon(Icons.Rounded.SkipPrevious, uiText(playback.appLanguage, "Previous", "上一首"), modifier = Modifier.size(GaControl.icon).testTag("PLAYER_TRANSPORT_ICON"))
         }
+        val playPress = remember { MutableInteractionSource() }
+        val quiet = LocalQuietQueue.current
+        val playInk = MaterialTheme.colorScheme.onSecondary
+        val held by playPress.collectIsPressedAsState()
+        val focused by playPress.collectIsFocusedAsState()
+        val faceScale = animateFloatAsState(
+            if (held && !quiet) .86f else 1f,
+            animationSpec = tween(if (held) 55 else 125),
+            label = "transport-press",
+        )
         Box(
             modifier = Modifier.size(GaControl.touchTarget)
                 .clip(CircleShape)
                 .background(accent)
-                .border(1.dp, MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.18f), CircleShape)
+                .then(if (held && quiet) Modifier.background(playInk.copy(alpha = .16f)) else Modifier)
+                .border(
+                    if (focused) 2.dp else 1.dp,
+                    if (focused) playInk else playInk.copy(alpha = .18f),
+                    CircleShape,
+                )
                 .inspectElement("PLAY_PAUSE_BUTTON", if (playback.playRequested) "Pause" else "Play")
                 .testTag("PLAY_PAUSE_BUTTON")
                 .clickable(
+                    role = Role.Button,
                     indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
+                    interactionSource = playPress,
                     onClick = onTogglePlay,
                 ),
             contentAlignment = Alignment.Center,
@@ -2423,8 +2441,11 @@ internal fun PlayerBottomControls(
             Icon(
                 if (playback.playRequested) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (playback.playRequested) uiText(playback.appLanguage, "Pause", "暫停") else uiText(playback.appLanguage, "Play", "播放"),
-                modifier = Modifier.size(GaControl.prominentIcon),
-                tint = MaterialTheme.colorScheme.onSecondary,
+                modifier = Modifier.size(GaControl.prominentIcon).graphicsLayer {
+                    scaleX = faceScale.value
+                    scaleY = faceScale.value
+                },
+                tint = playInk,
             )
         }
         IconButton(onClick = onNext, enabled = playback.hasNext, colors = actionColors, modifier = Modifier.size(GaControl.touchTarget).inspectElement("NEXT_BUTTON", "Next media")) {
