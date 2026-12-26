@@ -20,7 +20,9 @@ class PlaybackWidget : AppWidgetProvider() {
         super.onReceive(context, intent)
         if (intent.action in listOf("widget.toggle", "widget.next", "widget.previous")) connect(context, intent.action)
     }
-    private fun connect(context: Context, action: String?) {
+    private fun connect(receiver: Context, action: String?) {
+        // A widget receiver's restricted context cannot bind to the Media3 service.
+        val context = receiver.applicationContext
         val pending = goAsync()
         val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java)))
             .setConnectionHints(orderedTransportHints())
