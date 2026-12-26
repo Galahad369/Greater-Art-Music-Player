@@ -511,7 +511,7 @@ fun SettingsScreen(
                         OutlinedButton(onClick = onChooseScopedFolder) {
                             Text(scopedChooseFolderLabel(language))
                         }
-                        if (preferences.scopedMediaTreeUri == null) {
+                        if (!BuildConfig.FOLDER_ONLY && preferences.scopedMediaTreeUri == null) {
                             TextButton(onClick = onLegacyStorageAccess) {
                                 Text(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
                                     scopedText(language, "All files access (optional)", "所有檔案存取權（選用）",
@@ -537,11 +537,14 @@ fun SettingsScreen(
                     }
                     Text(scopedPreview, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(uiText(language,
+                    Text(if (BuildConfig.FOLDER_ONLY) uiText(language,
+                        "Revoking access disconnects the folder without deleting files. Choose a folder to listen again.",
+                        "撤銷權限不會刪除檔案。重新選擇資料夾即可繼續播放。")
+                    else uiText(language,
                         "Library uses the selected folder. Clear it to return to Download. To delete an original, select that file again and confirm. Some providers do not support deletion.",
                         "音樂庫會使用所選資料夾。清除後返回下載資料夾。刪除原始檔案時，需重新選取該檔案並確認。部分提供者不支援刪除。"),
                         style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = onScanScopedDownloads) {
+                    if (!BuildConfig.FOLDER_ONLY) TextButton(onClick = onScanScopedDownloads) {
                         Text(scopedScanLabel(language))
                     }
                     scopedDiscoveredMedia.take(5).forEach { media ->
@@ -549,7 +552,8 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                    Text(uiText(language, "Excluded Download folders", "排除的 Download 資料夾"), Modifier.padding(horizontal = GaSpacing.lg, vertical = GaSpacing.xs), fontWeight = FontWeight.Bold)
+                    Text(if (BuildConfig.FOLDER_ONLY) uiText(language, "Excluded subfolders", "排除的子資料夾")
+                        else uiText(language, "Excluded Download folders", "排除的 Download 資料夾"), Modifier.padding(horizontal = GaSpacing.lg, vertical = GaSpacing.xs), fontWeight = FontWeight.Bold)
                     val normalizedFolder = normalizeExcludedFolderInput(folderDraft)
                     OutlinedTextField(folderDraft, { folderDraft = it }, label = { Text(uiText(language, "Folder / subfolder", "資料夾 / 子資料夾")) },
                         isError = folderDraft.isNotBlank() && normalizedFolder == null,
@@ -571,7 +575,9 @@ fun SettingsScreen(
                         OutlinedButton(onClick = onBackup, modifier = Modifier.weight(1f)) { Text(uiText(language, "Back up settings", "備份設定")) }
                         OutlinedButton(onClick = onRestore, modifier = Modifier.weight(1f)) { Text(uiText(language, "Restore backup", "還原備份")) }
                     }
-                    ActionCard(Icons.Rounded.Cached, uiText(language, "Scan Download again", "重新掃描 Download"), uiText(language, "Refresh the recursive local media index.", "重新整理遞迴本機媒體索引。"), uiText(language, "Rescan", "重新掃描")) { onRescan(); onBack() }
+                    if (!BuildConfig.FOLDER_ONLY || preferences.scopedMediaTreeUri != null)
+                        ActionCard(Icons.Rounded.Cached, if (BuildConfig.FOLDER_ONLY) uiText(language, "Rescan selected folder", "重新掃描所選資料夾")
+                            else uiText(language, "Scan Download again", "重新掃描 Download"), uiText(language, "Refresh the recursive local media index.", "重新整理遞迴本機媒體索引。"), uiText(language, "Rescan", "重新掃描")) { onRescan(); onBack() }
                     ActionCard(
                         Icons.Rounded.DeleteSweep,
                         uiText(language, "Thumbnail cache", "縮圖快取"),

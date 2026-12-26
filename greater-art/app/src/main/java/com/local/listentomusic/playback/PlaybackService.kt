@@ -21,6 +21,10 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService
 import com.local.listentomusic.data.AppPreferences
+import com.local.listentomusic.BuildConfig
+import com.local.listentomusic.data.FolderQueue
+import com.local.listentomusic.data.folderPlaybackQueue
+import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.data.MediaScanner
 import com.local.listentomusic.data.UserPreferences
 import com.local.listentomusic.diagnostics.audioFormatReport
@@ -60,6 +64,31 @@ internal object ScopedDeletePlayback {
     var removeQueueCopies: (((String) -> Boolean) -> Unit)? = null
 }
 
+/** Stack owns a one-item timeline that remains installed even after stop/release. */
+internal class FolderResumeTimeline {
+    var stackOwned = false
+        private set
+    private var ordinary: List<String>? = null
+
+    fun startStack(checkpoint: () -> Unit, start: () -> Boolean): Boolean {
+        if (!stackOwned) checkpoint()
+        return start().also { if (it) stackOwned = true }
+    }
+
+    fun replaced(byStack: Boolean, readIds: () -> List<String>) {
+        stackOwned = byStack
+        if (!byStack) ordinary = readIds()
+    }
+
+    // Keep the on-disk queue when a narrower grant exposes just the current item.
+    fun partialRestore() { ordinary = null }
+
+    data class Checkpoint(val path: String?, val position: Long, val queue: List<String>?, val index: Int)
+
+    fun checkpoint(path: String?, position: Long, index: Int): Checkpoint? =
+        if (stackOwned) null else Checkpoint(path, position, ordinary, if (ordinary == null) -1 else index)
+}
+
 class PlaybackService : MediaLibraryService() {
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaLibrarySession
@@ -70,6 +99,7 @@ class PlaybackService : MediaLibraryService() {
     private val saveGeneration = AtomicLong()
     private var destroyed = false
     private var hadMediaItem = false
+    private val folderTimeline = FolderResumeTimeline()
     private var saveJob: Job? = null
     private var recordingDuration: Pair<String, Long>? = null
     private var lastRecordingPoint: Pair<String, Long>? = null
@@ -158,9 +188,13 @@ class PlaybackService : MediaLibraryService() {
         stackCoordinator = StackPlaybackCoordinator(this, player, serviceScope,
             onPrimaryBoundary = PlaybackSleepTimer::finishAtTrackEnd, onLevelsChanged = ::applyMixLevels)
         StackPlayback.startCommand = { files ->
-            stackCoordinator.start(files).also { started ->
-                if (started) layers.toList().forEach { removeLayer(it.id) }
-            }
+            // Read the exact occurrence and position before the coordinator replaces the queue.
+            val started = if (BuildConfig.FOLDER_ONLY) folderTimeline.startStack(
+                checkpoint = { if (player.currentMediaItem != null) saveNow() },
+                start = { stackCoordinator.start(files) },
+            ) else stackCoordinator.start(files)
+            if (started) layers.toList().forEach { removeLayer(it.id) }
+            started
         }
         StackPlayback.addCommand = stackCoordinator::add
         StackPlayback.removeCommand = stackCoordinator::remove
@@ -220,7 +254,8 @@ class PlaybackService : MediaLibraryService() {
             val saved = runCatching { preferences.current() }.getOrDefault(UserPreferences())
             // A tap can arrive while DataStore is loading. Never replace that live queue
             // with the previous session, and never touch the player after release.
-            if (shouldRestoreSavedSession(!destroyed && ::mediaSession.isInitialized, player.mediaItemCount)) {
+            if (!BuildConfig.FOLDER_ONLY &&
+                shouldRestoreSavedSession(!destroyed && ::mediaSession.isInitialized, player.mediaItemCount)) {
                 try {
                     restoreLastSession(saved)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -304,7 +339,8 @@ class PlaybackService : MediaLibraryService() {
                         }
                     }
                 }
-                if (stackCoordinator.active || item == null || item.mediaMetadata.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO) {
+                if (stackCoordinator.active || folderTimeline.stackOwned ||
+                    item == null || item.mediaMetadata.mediaType != MediaMetadata.MEDIA_TYPE_VIDEO) {
                     recordingDuration = null
                 } else if (player.duration > 0) {
                     recordingDuration = item.mediaId to player.duration
@@ -320,6 +356,13 @@ class PlaybackService : MediaLibraryService() {
                 if (!isPlaying && player.playbackState == Player.STATE_ENDED && PlaybackSleepTimer.finishAtTrackEnd())
                     pauseEveryPlayer()
                 stackCoordinator.onMainIsPlayingChanged(isPlaying)
+                scheduleSave()
+            }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+                if (!BuildConfig.FOLDER_ONLY || reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
+                folderTimeline.replaced(stackCoordinator.active) {
+                    (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
+                }
                 scheduleSave()
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -397,7 +440,25 @@ class PlaybackService : MediaLibraryService() {
         })
 
         serviceScope.launch {
+            var previousScope: com.local.listentomusic.data.PlaybackLibraryScope? = null
+            var restoration: Job? = null
             preferences.values.collect { savedPreferences ->
+                // A successful grant changes the scope revision, even for the same folder URI.
+                if (BuildConfig.FOLDER_ONLY && !hadMediaItem && previousScope != savedPreferences.playbackLibraryScope()) {
+                    previousScope = savedPreferences.playbackLibraryScope()
+                    restoration?.cancel()
+                    restoration = launch {
+                        if (shouldRestoreSavedSession(!destroyed && !hadMediaItem, player.mediaItemCount)) {
+                            try {
+                                restoreLastSession(savedPreferences)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                android.util.Log.w("PlaybackService", "Saved folder playback could not be restored")
+                            }
+                        }
+                    }
+                }
                 if (bluetoothOnlyListening != savedPreferences.bluetoothOnlyListening) {
                     bluetoothOnlyListening = savedPreferences.bluetoothOnlyListening
                     if (bluetoothOnlyListening && !hasConnectedBluetoothOutput()) pauseEveryPlayer()
@@ -470,13 +531,7 @@ class PlaybackService : MediaLibraryService() {
         enhancer = null
         saveJob?.cancel()
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
-        // Player is main-thread-only; read state here, then only the disk write runs on IO.
-        val savedPath = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
-        val savedPosition = player.currentPosition
-        recordingDuration?.takeIf { it.first == savedPath }?.let { rememberRecording(it.first, it.second, savedPosition) }
-        val savedSpeed = speedBeforeTemporaryHold ?: player.playbackParameters.speed
-        val savedRepeat = player.repeatMode
-        persistPlayback(savedPath, savedPosition, savedSpeed, savedRepeat)
+        saveNow()
         mediaSession.release()
         player.release()
         serviceScope.cancel()
@@ -488,18 +543,27 @@ class PlaybackService : MediaLibraryService() {
         player.repeatMode = saved.repeatMode
         val path = saved.lastPath ?: return
         val scope = saved.playbackLibraryScope()
-        val item = withContext(Dispatchers.IO) {
+        val queue = withContext(Dispatchers.IO) {
             val rows = scope.rows(this@PlaybackService) ?: return@withContext null
-            val volumes = if (scope.tree != null && path.startsWith("/")) storageVolumeRoots(this@PlaybackService) else emptyList()
-            val row = scope.savedRow(path, rows, volumes) ?: return@withContext null
-            if (preferences.current().playbackLibraryScope() != scope || !scope.hasAccess(this@PlaybackService))
-                return@withContext null
-            row.takeIf { mediaReadable(this@PlaybackService, it) }?.toMediaItem()
+            val volumes = if (scope.tree != null && (BuildConfig.FOLDER_ONLY || path.startsWith("/")))
+                storageVolumeRoots(this@PlaybackService) else emptyList()
+            val resolved = if (BuildConfig.FOLDER_ONLY) saved.folderPlaybackQueue(rows, volumes)
+                else scope.savedRow(path, rows, volumes)?.let { FolderQueue(listOf(it), 0) }
+            if (resolved == null || preferences.current().playbackLibraryScope() != scope ||
+                !scope.hasAccess(this@PlaybackService)) return@withContext null
+            resolved.takeIf { mediaReadable(this@PlaybackService, it.files[it.index]) }
         } ?: return
         val latest = preferences.current()
-        if (latest.lastPath != path || latest.playbackLibraryScope() != scope || !scope.hasAccess(this) ||
+        val current = queue.files[queue.index]
+        if ((latest.lastPath != path && latest.lastPath != current.id) ||
+            latest.playbackLibraryScope() != scope || !scope.hasAccess(this) ||
             !shouldRestoreSavedSession(!destroyed && !hadMediaItem, player.mediaItemCount)) return
-        player.setMediaItem(item, if (saved.resumePlayback) saved.lastPositionMs else 0L)
+        val position = if (latest.resumePlayback) latest.lastPositionMs else 0L
+        if (BuildConfig.FOLDER_ONLY) {
+            player.setMediaItems(queue.files.map(MediaFile::toMediaItem), queue.index, position)
+            // A partial grant may only expose the current row. Don't save that over the full queue.
+            if (queue.partial) folderTimeline.partialRestore()
+        } else player.setMediaItem(current.toMediaItem(), position)
         player.prepare()
         player.playWhenReady = false
     }
@@ -638,10 +702,11 @@ class PlaybackService : MediaLibraryService() {
         if (!::player.isInitialized) return
         val path = player.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
         val position = player.currentPosition
+        val checkpoint = folderTimeline.checkpoint(path, position, player.currentMediaItemIndex) ?: return
         recordingDuration?.takeIf { !stackCoordinator.active && it.first == path }?.let { rememberRecording(it.first, it.second, position) }
         val speed = speedBeforeTemporaryHold ?: player.playbackParameters.speed
         val repeat = if (::stackCoordinator.isInitialized) stackCoordinator.repeatModeForPersistence else player.repeatMode
-        persistPlayback(path, position, speed, repeat)
+        persistPlayback(checkpoint, speed, repeat)
     }
 
     private fun rememberRecording(path: String, duration: Long, position: Long) {
@@ -656,7 +721,8 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private fun persistPlayback(path: String?, position: Long, speed: Float, repeat: Int) {
+    private fun persistPlayback(checkpoint: FolderResumeTimeline.Checkpoint, speed: Float, repeat: Int) {
+        val (path, position, queue, index) = checkpoint
         val generation = saveGeneration.incrementAndGet()
         // An empty player at startup can mean lost access, not that the user cleared the queue.
         val keepResume = path == null && !hadMediaItem
@@ -665,7 +731,7 @@ class PlaybackService : MediaLibraryService() {
         CoroutineScope(Dispatchers.IO).launch {
             saveMutex.withLock {
                 if (generation != saveGeneration.get()) return@withLock
-                runCatching { preferences.savePlayback(path, position, speed, repeat, keepResume) }
+                runCatching { preferences.savePlayback(path, position, speed, repeat, keepResume, queue, index) }
                     .onFailure { android.util.Log.w("PlaybackService", "Playback snapshot could not be saved", it) }
             }
         }

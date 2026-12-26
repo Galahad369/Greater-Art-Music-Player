@@ -10,7 +10,9 @@ import java.util.Base64
  * whose encoding contains '/' or '_' (common with CJK filenames) do not disappear.
  */
 internal object StoredPathListCodec {
-    fun encode(values: List<String>): String = values.distinct().joinToString("\n") { value ->
+    fun encode(values: List<String>): String = encodeQueue(values.distinct())
+
+    fun encodeQueue(values: List<String>): String = values.joinToString("\n") { value ->
         Base64.getUrlEncoder().encodeToString(value.toByteArray(Charsets.UTF_8))
     }
 

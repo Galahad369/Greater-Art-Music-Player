@@ -118,7 +118,7 @@ data class LibraryUiState(
     val files: List<MediaFile> = emptyList(),
     val sortMode: SortMode = SortMode.NAME_ASC,
     val query: String = "",
-    val targetPath: String = MediaScanner.targetFolder().absolutePath,
+    val targetPath: String = if (BuildConfig.FOLDER_ONLY) "" else MediaScanner.targetFolder().absolutePath,
     val scopedIssue: String? = null,
 )
 
@@ -174,6 +174,7 @@ class MainViewModel internal constructor(
     private val metadataIndex = com.local.listentomusic.data.MetadataIndex(application)
     private var metadataJob: Job? = null
     private var sortingJob: Job? = null
+    private var filterJob: Job? = null
     private var syncQueueAfterSort = false
     private var undoAction: (suspend () -> Unit)? = null
     private var undoJob: Job? = null
@@ -224,8 +225,12 @@ class MainViewModel internal constructor(
     }
 
     fun playGraphNode(path: String) {
-        val file = scannedFiles.firstOrNull { it.path == path } ?: scannedFiles.firstOrNull { it.sourcePath == path }
-            ?.copy(path = path, name = File(path).name, clipStartMs = 0, clipEndMs = null)
+        val file = _stackFiles.value.firstOrNull { it.path == path }
+            ?: scannedFiles.firstOrNull { it.path == path }
+            ?: scannedFiles.firstOrNull { it.sourcePath == path }?.let {
+                if (path.startsWith('/')) it.copy(path = path, name = File(path).name, clipStartMs = 0, clipEndMs = null)
+                else it // The playable tree URI is not the document's stable ID.
+            }
         file?.let(::play)
     }
 
@@ -332,12 +337,15 @@ class MainViewModel internal constructor(
                     userPreferences.favouritePaths != it.favouritePaths || searchChanged
                 userPreferences = it
                 _settings.value = it
-                if (storageChanged) invalidateScopedPreview(it.scopedMediaTreeUri)
+                if (storageChanged) {
+                    invalidateScopedPreview(it.scopedMediaTreeUri)
+                    if (!presentationOnly) invalidateLibraryScope()
+                }
                 if (!it.showAbRepeat) com.local.listentomusic.playback.PracticeLoop.clear()
                 _controller.value?.let(::publishPlayback)
                 if (!presentationOnly) {
-                    if (libraryChanged) applySortingAndFilter()
-                    if (searchChanged) refreshMetadata()
+                    if (libraryChanged && !storageChanged) applySortingAndFilter()
+                    if (searchChanged && !storageChanged) refreshMetadata()
                     if (firstPreferences || storageChanged) { scanJob?.cancel(); scanJob = null; rescan() }
                 }
             }
@@ -375,16 +383,28 @@ class MainViewModel internal constructor(
         }
     }
 
+    // The previous grant may already have been released. Do not let a slow scan, sort
+    // or tag batch leave the old rows actionable. The playing queue is independent.
+    private fun invalidateLibraryScope() {
+        scanJob?.cancel()
+        scanJob = null
+        rescanQueued = false
+        sortingJob?.cancel()
+        filterJob?.cancel()
+        metadataJob?.cancel()
+        graphJob?.cancel()
+        graph.value = null
+        graphLoading.value = false
+        scannedFiles = emptyList()
+        orderedFiles = emptyList()
+        _stackFiles.value = emptyList()
+        _library.value = _library.value.copy(files = emptyList(), status = LibraryStatus.SCANNING, scopedIssue = null)
+    }
+
     fun rescan() {
         if (!preferencesLoaded) return
         if (!hasStorageAccess() && userPreferences.scopedMediaTreeUri == null) {
-            scanJob?.cancel()
-            scanJob = null
-            rescanQueued = false
-            scannedFiles = emptyList()
-            applySortingAndFilter()
-            if (graphRequested) requestGraph()
-            _stackFiles.value = emptyList()
+            invalidateLibraryScope()
             _library.value = _library.value.copy(status = LibraryStatus.NEEDS_PERMISSION, scopedIssue = null)
             return
         }
@@ -396,7 +416,8 @@ class MainViewModel internal constructor(
             try {
             if (_library.value.files.isEmpty()) _library.value = _library.value.copy(status = LibraryStatus.SCANNING)
             val tree = userPreferences.scopedMediaTreeUri
-            val discovered = tree?.let { scanSelectedFolder(it, userPreferences.excludedFolders.toSet()) }
+            val exclusions = userPreferences.excludedFolders.toSet()
+            val discovered = tree?.let { scanSelectedFolder(it, exclusions) }
             if (discovered != null) {
                 scopedPreviewStatus.value = com.local.listentomusic.ui.scopedResultText(
                     userPreferences.appLanguage, discovered.records.size, discovered.inspected) +
@@ -418,6 +439,13 @@ class MainViewModel internal constructor(
                 else MediaScanner.scan(userPreferences.excludedFolders.toSet())
             when (val result = scan) {
                 is ScanResult.Success -> {
+                    if (BuildConfig.FOLDER_ONLY && tree != null && issues.isEmpty() && result.files.isNotEmpty()) {
+                        try {
+                            withContext(Dispatchers.IO) { preferences.relinkFolder(tree, exclusions, result.files) }
+                        } catch (_: java.io.IOException) {
+                            android.util.Log.w("GreaterArt", "Could not save folder links; retry on next scan")
+                        }
+                    }
                     val previous = scannedFiles.associateBy { it.path }
                     val incoming = result.files.associateBy { it.path }
                     probedDurations.keys.removeAll { id ->
@@ -469,7 +497,7 @@ class MainViewModel internal constructor(
 
     fun setQuery(query: String) {
         _library.value = _library.value.copy(query = query)
-        applySortingAndFilter()
+        if (sortingJob?.isActive != true) filterOrderedFiles()
     }
 
     fun setSortMode(mode: SortMode) {
@@ -544,7 +572,8 @@ class MainViewModel internal constructor(
     private fun playNow(player: Player, file: MediaFile, revision: Long, singleFile: Boolean,
         selectedQueue: List<MediaFile>?, startMs: Long?) {
         val queue = if (singleFile) listOf(file) else selectedQueue ?: com.local.listentomusic.model.browsingQueue(file, orderedFiles, scannedFiles)
-        val index = queue.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
+        val index = queue.indexOfFirst { it.path == file.path }
+        if (index < 0) return
         val resumeAt = startMs ?: if (!singleFile && userPreferences.resumePlayback && file.path == userPreferences.lastPath) {
             userPreferences.lastPositionMs
         } else 0L
@@ -854,6 +883,7 @@ class MainViewModel internal constructor(
             .scan(listOf(tree), includeMediaStore = false, excludedFolders = exclusions)
 
     fun previewScopedMediaTree(includeMediaStore: Boolean = false) {
+        if (includeMediaStore && BuildConfig.FOLDER_ONLY) return
         val value = settings.value.scopedMediaTreeUri
         val exclusions = settings.value.excludedFolders.toSet()
         if (value.isNullOrBlank() && !includeMediaStore) {
@@ -1042,7 +1072,8 @@ class MainViewModel internal constructor(
 
     fun filesForPlaylist(id: String): List<MediaFile> {
         val decorated = scannedFiles.map { file -> userPreferences.localOverrides[file.path]?.let { override ->
-            file.copy(name = override.title.ifBlank { file.name }, coverUri = override.coverUri)
+            file.copy(name = override.title.ifBlank { file.name }, coverUri = override.coverUri,
+                hasLocalTitle = override.title.isNotBlank())
         } ?: file }
         val byPath = decorated.associateBy(MediaFile::path)
         if (id == com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID) {
@@ -1102,8 +1133,9 @@ class MainViewModel internal constructor(
     suspend fun locateStackFile(id: String, oldPath: String, uri: android.net.Uri): Boolean = withContext(Dispatchers.IO) {
         val app = getApplication<Application>()
         val replacement = com.local.listentomusic.data.readSingleMedia(app, uri) ?: return@withContext false
-        val legacy = com.local.listentomusic.data.legacyPathForStableKey(replacement.path, com.local.listentomusic.data.storageVolumeRoots(app))
-        val known = stackFiles.value.firstOrNull { it.path == replacement.path || it.path == legacy }
+        val document = com.local.listentomusic.data.folderDocumentKey(replacement.path)
+        val legacy = com.local.listentomusic.data.legacyPathForStableKey(document, com.local.listentomusic.data.storageVolumeRoots(app))
+        val known = stackFiles.value.firstOrNull { it.path == document || it.path == legacy }
             ?.takeIf { com.local.listentomusic.data.mediaReadable(app, it) }
         val key = known?.path ?: replacement.path
         val resolver = app.contentResolver
@@ -1125,9 +1157,8 @@ class MainViewModel internal constructor(
 
     fun deleteStack(id: String) {
         viewModelScope.launch {
-            val old = preferences.current().savedStacks.firstOrNull { it.id == id } ?: return@launch
-            preferences.deleteStack(id)
-            offerUndo("Stack removed") { preferences.saveStack(old) }
+            val removed = preferences.removeStackForUndo(id) ?: return@launch
+            offerUndo("Stack removed") { preferences.restoreStack(removed) }
         }
     }
     fun addToPlaylist(id: String, path: String) = updatePreference { preferences.addToPlaylist(id, path) }
@@ -1242,7 +1273,7 @@ class MainViewModel internal constructor(
                 lastPlaybackError = null
                 _controller.value = mediaController
                 mediaController.addListener(playerListener)
-                expandRestoredQueue = mediaController.mediaItemCount == 1 &&
+                expandRestoredQueue = !BuildConfig.FOLDER_ONLY && mediaController.mediaItemCount == 1 &&
                     !com.local.listentomusic.playback.StackPlayback.state.value.active
                 if (expandRestoredQueue && orderedFiles.isNotEmpty()) applySortingAndFilter()
                 syncPlaybackQueue()
@@ -1335,8 +1366,10 @@ class MainViewModel internal constructor(
             currentQueueIndex = group?.index ?: if (stack == null && player.currentMediaItemIndex in 0 until player.mediaItemCount) {
                 player.currentMediaItemIndex
             } else -1,
-            title = orderedFiles.firstOrNull { it.path == path }?.name ?: player.mediaMetadata.title?.toString()
-                ?: player.currentMediaItem?.mediaId?.substringAfterLast('/')
+            title = _stackFiles.value.firstOrNull { it.path == path }?.name
+                ?: stack?.slots?.firstOrNull { it.file.path == path }?.file?.name
+                ?: player.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
+                ?: path?.let { com.local.listentomusic.model.mediaLeaf(it) }
                 ?: "Nothing playing",
             isPlaying = stack?.playing ?: player.isPlaying,
             positionMs = quantizedPosition.coerceAtLeast(0L),
@@ -1367,48 +1400,11 @@ class MainViewModel internal constructor(
 
     private fun applySortingAndFilter() {
         sortingJob?.cancel()
+        filterJob?.cancel()
         val prefs = userPreferences
         val raw = scannedFiles
-        val query = _library.value.query.trim()
         sortingJob = viewModelScope.launch {
-        val (all, ordered, shown) = withContext(Dispatchers.Default) {
-        val decorated = raw.map { file -> prefs.localOverrides[file.path]?.let { override ->
-            file.copy(name = override.title.ifBlank { file.name }, coverUri = override.coverUri)
-        } ?: file }
-        val names = Comparator<MediaFile> { a, b -> com.local.listentomusic.model.naturalNames.compare(a.name, b.name) }
-        val sortedLibrary = when (prefs.sortMode) {
-            SortMode.CUSTOM -> {
-                val rank = prefs.customOrder.withIndex().associate { it.value to it.index }
-                decorated.sortedWith(
-                    compareBy<MediaFile> { rank[it.path] ?: Int.MAX_VALUE }
-                        .then(names)
-                )
-            }
-            SortMode.NAME_ASC -> decorated.sortedWith(names)
-            SortMode.NAME_DESC -> decorated.sortedWith(names.reversed())
-            SortMode.DATE_DESC -> decorated.sortedWith(compareByDescending<MediaFile> { it.modifiedMs }.then(names))
-            SortMode.DATE_ASC -> decorated.sortedWith(compareBy<MediaFile> { it.modifiedMs }.then(names))
-        }
-        val ordered = if (prefs.activePlaylistId == com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID) {
-            sortedLibrary.filter { it.path in prefs.favouritePaths }
-        } else prefs.activePlaylistId
-            ?.let { id -> prefs.playlists.firstOrNull { it.id == id } }
-            ?.let { playlist ->
-                playlist.rule?.let { rule -> sortedLibrary.filter { rule.matches(it, MediaScanner.targetFolder().path) } }
-                    ?: com.local.listentomusic.model.expandStackKeyword(
-                        explicitPaths = playlist.paths,
-                        library = sortedLibrary,
-                        keyword = playlist.stackKeyword,
-                    )
-            }
-            ?: sortedLibrary
-        val normalized = com.local.listentomusic.model.searchText(query)
-        val shown = if (query.isBlank()) ordered else ordered.filter {
-            com.local.listentomusic.model.searchText(it.name).contains(normalized) ||
-                (prefs.extendedSearch && it.searchExtras.contains(normalized))
-        }
-        Triple(sortedLibrary, ordered, shown)
-        }
+        val (all, ordered) = withContext(Dispatchers.Default) { com.local.listentomusic.data.libraryOrder(raw, prefs) }
         _stackFiles.value = all
         orderedFiles = ordered
         if (syncQueueAfterSort) {
@@ -1428,10 +1424,24 @@ class MainViewModel internal constructor(
             }
         }
         syncPlaybackQueue()
-        _library.value = _library.value.copy(
-            files = shown,
-            sortMode = prefs.sortMode,
-        )
+        filterOrderedFiles()
+        }
+    }
+
+    private fun filterOrderedFiles() {
+        filterJob?.cancel()
+        val prefs = userPreferences
+        val ordered = orderedFiles
+        val query = _library.value.query.trim()
+        filterJob = viewModelScope.launch {
+            val shown = if (query.isBlank()) ordered else withContext(Dispatchers.Default) {
+                val normalized = com.local.listentomusic.model.searchText(query)
+                ordered.filter {
+                    com.local.listentomusic.model.searchText(it.name).contains(normalized) ||
+                        (prefs.extendedSearch && it.searchExtras.contains(normalized))
+                }
+            }
+            _library.value = _library.value.copy(files = shown, sortMode = prefs.sortMode)
         }
     }
 
@@ -1442,7 +1452,7 @@ class MainViewModel internal constructor(
         }
         val player = _controller.value
         if (player == null || player.mediaItemCount == 0) { _queue.value = orderedFiles; return }
-        val byId = (_queue.value + scannedFiles + orderedFiles).associateBy { it.path }
+        val byId = (_queue.value + _stackFiles.value).associateBy { it.path }
         // Session is authoritative. A scan race must never drop playable queue entries.
         val session = (0 until player.mediaItemCount).map(player::getMediaItemAt)
         _queue.value = com.local.listentomusic.model.reconcileSessionQueue(session.map { it.mediaId }, byId) { index ->

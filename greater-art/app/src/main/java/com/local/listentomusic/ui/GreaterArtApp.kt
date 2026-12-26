@@ -356,9 +356,14 @@ fun GreaterArtApp(
                             .padding(dockPadding)
                             .consumeWindowInsets(dockPadding),
                     ) {
+                        val fullLibrary by viewModel.stackFiles.collectAsStateWithLifecycle()
+                        val preview = remember(library.query, settings.activePlaylistId, settings.scopedMediaTreeUri) {
+                            mutableStateOf(false)
+                        }
                         LibraryTopBar(appName, library, settings, playHistory, viewModel::rescan,
                             viewModel::setPlayHistoryEnabled, viewModel::clearPlayHistory,
-                            viewModel::setSortMode, { screen = Screen.SETTINGS })
+                            viewModel::setSortMode, { screen = Screen.SETTINGS },
+                            visibleCount = if (preview.value && libraryPager.currentPage == 1) fullLibrary.size else library.files.size)
                         LibraryFamilyNavigationBar(
                             currentPage = libraryPager.currentPage,
                             pageOffsetFraction = libraryPager.currentPageOffsetFraction,
@@ -371,9 +376,8 @@ fun GreaterArtApp(
                             key = { when (it) { 0 -> "STACK"; 2 -> "NODES"; else -> "LIBRARY" } },
                         ) { page ->
                                                                             if (page == 0) {
-                                                                                val stackFiles by viewModel.stackFiles.collectAsStateWithLifecycle()
                                                                                 StackScreen(
-                                                                                    files = stackFiles,
+                                                                                    files = fullLibrary,
                                                                                     language = settings.appLanguage,
                                                                                     contentPadding = PaddingValues(0.dp),
                                                                                     nowPlayingPath = playback.currentPath,
@@ -400,7 +404,9 @@ fun GreaterArtApp(
                                                                                     language = settings.appLanguage,
                                                                                 )
                                                                             } else {
-                                            LibraryScreen(
+                        LibraryScreen(
+                        fullLibrary = fullLibrary,
+                        previewState = preview,
                         appName = appName,
                         showTopBar = false,
                         onThumbnailViewport = viewModel::thumbnailViewport,

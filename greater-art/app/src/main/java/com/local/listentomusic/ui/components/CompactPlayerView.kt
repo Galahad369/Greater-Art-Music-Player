@@ -245,7 +245,8 @@ class CompactPlayerView(context: Context) : FrameLayout(context) {
     private fun refresh() {
         val p = player ?: return
         updateVideoAccent()
-        title.text = p.mediaMetadata.title ?: p.currentMediaItem?.mediaId?.substringAfterLast('/')
+        title.text = p.mediaMetadata.title?.takeIf { it.isNotBlank() }
+            ?: p.currentMediaItem?.mediaId?.let { com.local.listentomusic.model.mediaLeaf(it) }
         previous.isEnabled = p.hasPreviousMediaItem()
         next.isEnabled = p.hasNextMediaItem()
         val pause = playbackRequested(p)

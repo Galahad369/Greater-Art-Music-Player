@@ -81,6 +81,19 @@ internal fun stableDocumentKey(authority: String, documentId: String): String =
 
 internal data class DocumentRef(val authority: String, val documentId: String)
 
+// Only an index key. The caller must still find this document within the current readable rows.
+internal fun folderDocumentKey(key: String): String {
+    val uri = runCatching { java.net.URI(key) }.getOrNull() ?: return key
+    if (uri.scheme != "content" || uri.rawAuthority != EXTERNAL_STORAGE_AUTHORITY ||
+        uri.rawQuery != null || uri.rawFragment != null) return key
+    val parts = uri.rawPath?.split('/') ?: return key
+    if (parts.size != 5 || parts[0] != "" || parts[1] != "tree" || parts[3] != "document") return key
+    val folder = decodeUriComponent(parts[2]) ?: return key
+    val document = decodeUriComponent(parts[4]) ?: return key
+    if (folder.isEmpty() || externalStorageRelativePath(document,folder).isNullOrBlank()) return key
+    return stableDocumentKey(EXTERNAL_STORAGE_AUTHORITY, document)
+}
+
 /** Parses a [stableDocumentKey] (with or without a cue suffix); null for anything else, including tree-qualified URIs. */
 internal fun parseStableDocumentKey(key: String): DocumentRef? {
     val base = key.substringBefore(CUE_SUFFIX)

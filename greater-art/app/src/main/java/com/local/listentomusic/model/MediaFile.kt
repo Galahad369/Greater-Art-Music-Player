@@ -8,6 +8,12 @@ import java.io.File
 
 enum class MediaKind { AUDIO, VIDEO }
 
+// Media3 can restore the title string without the scanner's hasLocalTitle flag.
+internal fun Map<String, LocalOverride>.playerTitle(id: String?, file: MediaFile?, fallback: String): String =
+    get(id)?.title?.takeIf { it.isNotBlank() }
+        ?: file?.takeIf { it.path == id }?.displayTitle
+        ?: mediaTitle(fallback, id)
+
 @Immutable
 data class MediaFile(
     val path: String,
@@ -28,7 +34,11 @@ data class MediaFile(
     val discNumber: Int? = null,
     val trackNumber: Int? = null,
     val albumArtist: String = "",
+    val hasLocalTitle: Boolean = false,
 ) {
+    // Dots in a user title are text, not a filename extension.
+    val displayTitle: String get() = if (hasLocalTitle) name else mediaTitle(name, relativePath ?: sourcePath)
+
     /** Shared by row RAM probes and the scheduler; copy() creates a fresh identity. */
     internal val thumbnailRequestId: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
         "$sourcePath|$sizeBytes|$modifiedMs|$coverUri"

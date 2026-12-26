@@ -46,6 +46,7 @@ internal fun LibraryTopBar(
     onClearPlayHistory: () -> Unit,
     onSortChange: (SortMode) -> Unit,
     onOpenSettings: () -> Unit,
+    visibleCount: Int = state.files.size,
 ) {
     val language = preferences.appLanguage
     val activePlaylist = preferences.playlists.firstOrNull { it.id == preferences.activePlaylistId }
@@ -75,7 +76,7 @@ internal fun LibraryTopBar(
                         Column {
                             Text(appName, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                uiText(language, "${state.files.size} files • offline", "${state.files.size} 個檔案 • 離線"),
+                                uiText(language, "$visibleCount files • offline", "$visibleCount 個檔案 • 離線"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -160,8 +161,8 @@ internal fun LibraryTopBar(
                                 val file = state.files.firstOrNull { it.path == entry.path || it.sourcePath == entry.path }
                                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                                     Text(
-                                        file?.let { com.local.listentomusic.model.mediaTitle(it.name, it.path) }
-                                            ?: entry.path.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.'),
+                                        file?.displayTitle
+                                            ?: com.local.listentomusic.model.mediaLeaf(entry.path).substringBeforeLast('.'),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
