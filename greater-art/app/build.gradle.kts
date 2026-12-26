@@ -11,8 +11,9 @@ android {
         applicationId = "com.local.listentomusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 477
-        versionName = "0.23.59"
+        versionCode = 478
+        versionName = "0.23.60"
+        buildConfigField("boolean", "FOLDER_ONLY", "false")
         buildConfigField("boolean", "STACK_PCM_PROTOTYPE", (providers.gradleProperty("stackPcmPrototype").orNull == "true").toString())
         buildConfigField("boolean", "STACK_PCM_PARALLEL", (providers.gradleProperty("stackPcmParallel").orNull == "true").toString())
 
@@ -67,6 +68,11 @@ android {
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs["release"]
             }
+        }
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "FOLDER_ONLY", "true")
         }
     }
 

@@ -87,7 +87,8 @@ internal fun TrustPrivacyContent(
                 else if (installed.broadAccessDeclared)
                 "${copy(TrustCopy.BROAD)} · ${copy(if (installed.broadAccessGranted) TrustCopy.GRANTED else TrustCopy.DENIED)}"
                 else copy(TrustCopy.DENIED))
-            TrustDetail(copy(TrustCopy.FOLDER), if (preferences.scopedMediaTreeUri == null) copy(TrustCopy.NO_FOLDER)
+            TrustDetail(copy(TrustCopy.FOLDER), if (preferences.scopedMediaTreeUri == null)
+                if (com.local.listentomusic.BuildConfig.FOLDER_ONLY) scopedChooseFolderLabel(language) else copy(TrustCopy.NO_FOLDER)
                 else copy(if (installed.selectedFolderGrantPresent) TrustCopy.GRANTED else TrustCopy.DENIED))
             TrustDetail(copy(TrustCopy.OVERLAY), copy(if (installed.overlayGranted) TrustCopy.GRANTED else TrustCopy.DENIED))
         }

@@ -400,7 +400,9 @@ fun GreaterArtApp(
                                                                                     language = settings.appLanguage,
                                                                                 )
                                                                             } else {
-                                            LibraryScreen(
+                        val fullLibrary by viewModel.stackFiles.collectAsStateWithLifecycle()
+                        LibraryScreen(
+                        fullLibrary = fullLibrary,
                         appName = appName,
                         showTopBar = false,
                         onThumbnailViewport = viewModel::thumbnailViewport,

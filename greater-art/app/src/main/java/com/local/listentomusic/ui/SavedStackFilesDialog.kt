@@ -64,7 +64,7 @@ internal fun SavedStackFilesDialog(saved: SavedStack, files: List<MediaFile>, la
                     "請選擇每首遺失歌曲的替代檔案。原有設定將會保留。")) }
                 items(saved.tracks.filter { track -> rows.orEmpty().none { it.path == track.path } }, key = { it.path }) { track ->
                     Column {
-                        Text(Uri.decode(track.path.substringAfterLast('/')).substringAfterLast('/'),
+                        Text(com.local.listentomusic.model.mediaLeaf(track.path),
                             style = MaterialTheme.typography.titleSmall)
                         TextButton(onClick = { target = track.path; warning = false; picker.launch(arrayOf("audio/*", "video/*")) }) {
                             Text(uiText(language, "Locate file", "尋找檔案"))

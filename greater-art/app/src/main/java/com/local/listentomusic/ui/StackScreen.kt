@@ -699,7 +699,7 @@ private fun StackNowPlayingRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    file.name.substringBeforeLast('.'),
+                    file.displayTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.SemiBold,
@@ -760,7 +760,7 @@ private fun StackTrackRow(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    slot.file.name.substringBeforeLast('.'),
+                    slot.file.displayTitle,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyLarge,
@@ -924,7 +924,7 @@ private fun StackLibraryPicker(
                         val checked = file.path in selectedPaths
                         ListItem(
                             headlineContent = {
-                                Text(file.name.substringBeforeLast('.'), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(file.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             },
                             supportingContent = {
                                 Text(
@@ -1014,7 +1014,7 @@ private fun StackRecommendationPicker(
                         val checked = file.path in selectedPaths
                         ListItem(
                             headlineContent = {
-                                Text(file.name.substringBeforeLast('.'), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(file.displayTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             },
                             supportingContent = {
                                 Text(

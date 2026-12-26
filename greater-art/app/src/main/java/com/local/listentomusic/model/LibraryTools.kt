@@ -18,14 +18,26 @@ data class PlaylistRule(val folder: String = "", val extension: String = "", val
     }
 }
 
+// Strip Latin accents for search, not Japanese voicing marks (カ and ガ are different).
+private val latinAccents = Regex("(\\p{IsLatin})\\p{M}+")
 fun searchText(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
-    .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
+    .replace(latinAccents, "$1").lowercase(Locale.ROOT)
+
+/** Display only. Never decode a filesystem name, or use the display label as an ID. */
+internal fun mediaLeaf(id: String): String {
+    val path = sourceMediaPath(id)
+    return if (path.startsWith("content://")) {
+        runCatching { java.net.URI(path).path.substringAfterLast('/') }.getOrNull()
+            ?.takeIf { it.isNotBlank() } ?: "Media"
+    } else path.substringAfterLast('/').substringAfterLast('\\')
+}
 
 /** Matches a user-owned Stack keyword against local title or source path only. */
 fun matchesStackKeyword(file: MediaFile, keyword: String): Boolean {
     val wanted = searchText(keyword.trim())
     if (wanted.isEmpty()) return false
-    return searchText(file.name).contains(wanted) || searchText(file.sourcePath).contains(wanted)
+    val location = file.relativePath ?: file.sourcePath.takeIf { it.startsWith('/') }
+    return searchText(file.name).contains(wanted) || (location != null && searchText(location).contains(wanted))
 }
 
 /**

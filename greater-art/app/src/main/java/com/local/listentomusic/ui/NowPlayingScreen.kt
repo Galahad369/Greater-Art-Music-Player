@@ -204,6 +204,7 @@ import com.local.listentomusic.playback.stackTransportUsesRepeatOneIcon
 import com.local.listentomusic.SleepTimerState
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.model.MediaFile
+import com.local.listentomusic.model.playerTitle
 import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.LocalLyrics
 import com.local.listentomusic.sleepTimerOptions
@@ -365,6 +366,9 @@ internal fun playerLockLocalOffset(
 }
 
 private val LocalSystemPlayer = androidx.compose.runtime.compositionLocalOf { false }
+private val LocalPlayerTitles = androidx.compose.runtime.compositionLocalOf {
+    emptyMap<String, com.local.listentomusic.model.LocalOverride>()
+}
 @Composable private fun playerStatusInsets() = if (LocalSystemPlayer.current) WindowInsets(0) else WindowInsets.statusBars
 @Composable private fun playerNavigationInsets() = if (LocalSystemPlayer.current) WindowInsets(0) else WindowInsets.navigationBars
 
@@ -476,6 +480,7 @@ fun NowPlayingScreen(
 ) {
     androidx.compose.runtime.CompositionLocalProvider(
         LocalSystemPlayer provides systemOverlay,
+        LocalPlayerTitles provides ambientPreferences?.localOverrides.orEmpty(),
         LocalFloatingMode provides floatingWindowMode,
         LocalFloatingModeChange provides onFloatingWindowModeChange,
         LocalToolbarCenter provides toolbarCenterContent,
@@ -1977,7 +1982,7 @@ internal fun NowPlayingQueue(
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    com.local.listentomusic.model.mediaTitle(file.name, file.sourcePath),
+                                    LocalPlayerTitles.current.playerTitle(file.path, file, file.name),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -2495,7 +2500,7 @@ private fun CurrentMediaHeader(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 4.dp)) {
                 Text(
-                    com.local.listentomusic.model.mediaTitle(playback.title, playback.currentPath),
+                    LocalPlayerTitles.current.playerTitle(playback.currentPath, mediaFile, playback.title),
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,

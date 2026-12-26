@@ -33,6 +33,8 @@ data class UserPreferences(
     val customOrder: List<String> = emptyList(),
     val lastPath: String? = null,
     val lastPositionMs: Long = 0L,
+    val encodedQueue: String = "",
+    val queueIndex: Int = -1,
     val recordingPositions: Map<String, Long> = emptyMap(),
     val playbackSpeed: Float = 1f,
     val repeatMode: Int = Player.REPEAT_MODE_ONE,
@@ -75,6 +77,7 @@ data class UserPreferences(
     val scopedMediaTreeUri: String? = null,
     val hasPendingDocumentRelease: Boolean = false,
     val jokeAdsEnabled: Boolean = false,
+    val folderGrantRevision: Long = 0L,
 )
 
 enum class LibraryRowSize(val label: String) { SMALL("Small"), MEDIUM("Medium"), LARGE("Large") }
@@ -138,6 +141,8 @@ class AppPreferences(private val context: Context) {
         val sortMode = stringPreferencesKey("sort_mode")
         val customOrder = stringPreferencesKey("custom_order")
         val lastPath = stringPreferencesKey("last_path")
+        val queueIds = stringPreferencesKey("folder_queue_v1")
+        val queueIndex = longPreferencesKey("folder_queue_index_v1")
         val lastPosition = longPreferencesKey("last_position_ms")
         val recordingPositions = stringPreferencesKey("video_resume_v1")
         val speed = floatPreferencesKey("playback_speed")
@@ -184,6 +189,7 @@ class AppPreferences(private val context: Context) {
         val favouritePaths = stringPreferencesKey("favourite_paths_v1")
         val excludedFolders = stringPreferencesKey("excluded_folders")
         val scopedMediaTreeUri = stringPreferencesKey("scoped_media_tree_uri_v1")
+        val folderGrantRevision = longPreferencesKey("folder_grant_revision_v1")
         val jokeAdsEnabled = booleanPreferencesKey("joke_ads_enabled")
     }
 
@@ -199,6 +205,8 @@ class AppPreferences(private val context: Context) {
             }.getOrDefault(SortMode.NAME_ASC),
             customOrder = decodeOrder(prefs[Keys.customOrder].orEmpty()),
             lastPath = prefs[Keys.lastPath],
+            encodedQueue = prefs[Keys.queueIds].orEmpty(),
+            queueIndex = prefs[Keys.queueIndex]?.toInt() ?: -1,
             lastPositionMs = prefs[Keys.lastPosition] ?: 0L,
             recordingPositions = com.local.listentomusic.model.RecordingResume.read(prefs[Keys.recordingPositions].orEmpty()),
             playbackSpeed = prefs[Keys.speed] ?: 1f,
@@ -247,6 +255,7 @@ class AppPreferences(private val context: Context) {
             favouritePaths = decodeOrder(prefs[Keys.favouritePaths].orEmpty()),
             excludedFolders = decodeOrder(prefs[Keys.excludedFolders].orEmpty()),
             scopedMediaTreeUri = prefs[Keys.scopedMediaTreeUri],
+            folderGrantRevision = prefs[Keys.folderGrantRevision] ?: 0L,
             jokeAdsEnabled = prefs[Keys.jokeAdsEnabled] ?: false,
         )
     }
@@ -314,7 +323,11 @@ class AppPreferences(private val context: Context) {
                 if (value == null) prefs.remove(key) else prefs[key] = value
             }
             prefs[Keys.speed] = speed.toFloat()
-            if (prefs[Keys.resumePlayback] == false) prefs.remove(Keys.recordingPositions)
+            if (prefs[Keys.resumePlayback] == false) {
+                prefs.remove(Keys.recordingPositions)
+                prefs.remove(Keys.queueIds)
+                prefs.remove(Keys.queueIndex)
+            }
             prefs[Keys.repeatMode] = json.optLong(Keys.repeatMode.name, 1).coerceIn(0, 2)
             prefs[Keys.seekOffsetMs] = json.optLong(Keys.seekOffsetMs.name, 5_000).coerceIn(1_000, 60_000)
             prefs[Keys.floatingWindowDefaultV2] = true
@@ -335,11 +348,79 @@ class AppPreferences(private val context: Context) {
         }
     }
 
-    suspend fun savePlayback(path: String?, positionMs: Long, speed: Float, repeatMode: Int, keepResume: Boolean = false) {
+    /** Use the current snapshot: a playlist edit or a grant change can race a long scan. */
+    internal suspend fun relinkFolder(
+        tree: String,
+        exclusions: Set<String>,
+        files: List<com.local.listentomusic.model.MediaFile>,
+    ) {
+        if (files.isEmpty()) return
+        val volumes = storageVolumeRoots(context)
+        edit { prefs ->
+            if (prefs[Keys.scopedMediaTreeUri] != tree ||
+                decodeOrder(prefs[Keys.excludedFolders].orEmpty()).toSet() != exclusions) return@edit
+            val lists = prefs[Keys.playlists].orEmpty()
+            val stacks = prefs[Keys.savedStacks].orEmpty()
+            val favourites = prefs[Keys.favouritePaths].orEmpty()
+            val order = prefs[Keys.customOrder].orEmpty()
+            // Tolerant readers can omit damaged rows. Never write a reduced snapshot over the original.
+            val playlists = try { decodePlaylists(lists, strict = true) }
+                catch (_: IllegalArgumentException) { return@edit }
+            val overrides = prefs[Keys.localOverrides]?.takeIf { it.isNotBlank() }?.let {
+                try { org.json.JSONObject(it) } catch (_: org.json.JSONException) { null }
+            }
+            val queue = prefs[Keys.queueIds].orEmpty()
+            val history = prefs[Keys.playHistory].orEmpty()
+            val old = FolderReferences(playlists, SavedStackCodec.decode(stacks),
+                decodeOrder(favourites), decodeOrder(order), prefs[Keys.lastPath],
+                overrides?.keys()?.asSequence()?.toList().orEmpty(), StoredPathListCodec.decode(queue),
+                decodePlayHistory(history))
+            fun String.rows() = lineSequence().count { it.isNotBlank() }
+            if (old.stacks.size != stacks.rows() || old.favourites.size != favourites.rows() ||
+                old.order.size != order.rows()) return@edit
+            val updated = old.relink(files, volumes)
+            val movedStacks = if (updated.stacks == old.stacks) stacks else
+                SavedStackCodec.relink(stacks, old.stacks, updated.stacks) ?: return@edit
+            if (updated.history != old.history && old.history.size == history.rows()) {
+                prefs[Keys.playHistory] = encodePlayHistory(updated.history)
+            }
+            prefs[Keys.recordingPositions]?.let { marks ->
+                val moved = old.relinkBookmarks(updated, marks)
+                if (moved != marks) prefs[Keys.recordingPositions] = moved
+            }
+            if (updated.playlists != old.playlists) prefs[Keys.playlists] = encodePlaylists(updated.playlists)
+            if (movedStacks != stacks) prefs[Keys.savedStacks] = movedStacks
+            if (updated.favourites != old.favourites) prefs[Keys.favouritePaths] = StoredPathListCodec.encode(updated.favourites)
+            if (updated.order != old.order) prefs[Keys.customOrder] = StoredPathListCodec.encode(updated.order)
+            if (updated.lastPath != null && updated.lastPath != old.lastPath) prefs[Keys.lastPath] = updated.lastPath
+            if (overrides != null && updated.overridePaths != old.overridePaths) {
+                // Move the entire original object, including unknown fields and cover grants.
+                old.overridePaths.zip(updated.overridePaths).forEach { (from, to) ->
+                    if (from != to) overrides.put(to, overrides.remove(from))
+                }
+                prefs[Keys.localOverrides] = overrides.toString()
+            }
+            if (updated.queue != old.queue && old.queue.size == queue.rows()) {
+                prefs[Keys.queueIds] = StoredPathListCodec.encodeQueue(updated.queue)
+            }
+        }
+    }
+
+    suspend fun savePlayback(path: String?, positionMs: Long, speed: Float, repeatMode: Int,
+        keepResume: Boolean = false, queue: List<String>? = null, index: Int = -1) {
         context.dataStore.edit { prefs ->
             if (path != null || !keepResume) {
                 if (path == null) prefs.remove(Keys.lastPath) else prefs[Keys.lastPath] = path
                 prefs[Keys.lastPosition] = positionMs.coerceAtLeast(0L)
+                if (queue != null) {
+                    if (path != null && prefs[Keys.resumePlayback] != false && queue.getOrNull(index) == path) {
+                        prefs[Keys.queueIds] = StoredPathListCodec.encodeQueue(queue)
+                        prefs[Keys.queueIndex] = index.toLong()
+                    } else {
+                        prefs.remove(Keys.queueIds)
+                        prefs.remove(Keys.queueIndex)
+                    }
+                }
             }
             prefs[Keys.speed] = speed
             prefs[Keys.repeatMode] = repeatMode.toLong()
@@ -354,7 +435,11 @@ class AppPreferences(private val context: Context) {
     suspend fun setShowFileDetails(value: Boolean) = edit { it[Keys.showFileDetails] = value }
     suspend fun setResumePlayback(value: Boolean) = edit {
         it[Keys.resumePlayback] = value
-        if (!value) it.remove(Keys.recordingPositions)
+        if (!value) {
+            it.remove(Keys.recordingPositions)
+            it.remove(Keys.queueIds)
+            it.remove(Keys.queueIndex)
+        }
     }
     suspend fun rememberRecordingPosition(path: String, positionMs: Long) = edit { prefs ->
         if (prefs[Keys.resumePlayback] != false) {
@@ -469,7 +554,11 @@ class AppPreferences(private val context: Context) {
     }
     // OS tree grants are device-specific and never included in portable settings backups.
     internal suspend fun selectScopedMediaTree(value: String) =
-        selectDocument(value, { it[Keys.scopedMediaTreeUri] }) { it[Keys.scopedMediaTreeUri] = value }
+        selectDocument(value, { it[Keys.scopedMediaTreeUri] }) { prefs ->
+            // The picker can restore access without changing the URI. Publish only after retaining read access.
+            prefs[Keys.scopedMediaTreeUri] = value
+            prefs[Keys.folderGrantRevision] = (prefs[Keys.folderGrantRevision] ?: 0L) + 1L
+        }
 
     // Set preference only, e.g. test an already-revoked selection without taking a real grant.
     suspend fun setScopedMediaTreeUri(value: String?) = edit { prefs ->
@@ -515,26 +604,27 @@ class AppPreferences(private val context: Context) {
         val record = SavedStackCodec.encode(listOf(stack))
         require(SavedStackCodec.decode(record).singleOrNull() == stack) { "Invalid Stack timing or tracks" }
         edit { prefs ->
-            val current = SavedStackCodec.decode(prefs[Keys.savedStacks].orEmpty())
-            prefs[Keys.savedStacks] = SavedStackCodec.encode(current.filterNot { it.id == stack.id } + stack)
+            val others = SavedStackCodec.without(prefs[Keys.savedStacks].orEmpty(), stack.id)
+            prefs[Keys.savedStacks] = if (others.isEmpty()) record else "$others\n$record"
         }
     }
 
     suspend fun replaceStackFile(id: String, oldPath: String, newPath: String): Boolean {
         var changed = false
         edit { prefs ->
-            val stacks = SavedStackCodec.decode(prefs[Keys.savedStacks].orEmpty())
+            val raw = prefs[Keys.savedStacks].orEmpty()
+            val stacks = SavedStackCodec.decode(raw)
             val index = stacks.indexOfFirst { it.id == id }
             val replacement = stacks.getOrNull(index)?.replaceTrackFile(oldPath, newPath) ?: return@edit
-            prefs[Keys.savedStacks] = SavedStackCodec.encode(stacks.toMutableList().apply { set(index, replacement) })
+            val updated = stacks.toMutableList().apply { set(index, replacement) }
+            prefs[Keys.savedStacks] = SavedStackCodec.relink(raw, stacks, updated) ?: return@edit
             changed = true
         }
         return changed
     }
 
     suspend fun deleteStack(id: String) = edit { prefs ->
-        prefs[Keys.savedStacks] = SavedStackCodec.encode(
-            SavedStackCodec.decode(prefs[Keys.savedStacks].orEmpty()).filterNot { it.id == id })
+        prefs[Keys.savedStacks] = SavedStackCodec.without(prefs[Keys.savedStacks].orEmpty(), id)
     }
 
     suspend fun deletePlaylist(id: String) {
@@ -668,6 +758,8 @@ class AppPreferences(private val context: Context) {
             it.remove(Keys.preloadThumbnails)
             it.remove(Keys.resumePlayback)
             it.remove(Keys.recordingPositions)
+            it.remove(Keys.queueIds)
+            it.remove(Keys.queueIndex)
             it.remove(Keys.autoPictureInPicture)
             it.remove(Keys.floatingWindowMode)
             it.remove(Keys.floatingWindowDefaultV2)

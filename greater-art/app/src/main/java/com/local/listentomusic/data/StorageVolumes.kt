@@ -8,7 +8,7 @@ import android.os.storage.StorageManager
 /**
  * Storage volume roots named the way ExternalStorageProvider names them ("primary" or the volume UUID), so stored raw
  * paths can be mapped to documents by [documentIdForLegacyPath]. API 30+ reads each volume's directory from
- * StorageManager; on older releases only the primary volume can be mapped. Not wired into a production flow yet.
+ * StorageManager; on older releases only the primary volume can be mapped.
  */
 internal fun storageVolumeRoots(context: Context): List<StorageVolumeRoot> {
     val manager = context.getSystemService(StorageManager::class.java) ?: return primaryVolumeOnly()

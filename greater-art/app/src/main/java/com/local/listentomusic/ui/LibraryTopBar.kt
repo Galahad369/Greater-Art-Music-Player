@@ -160,8 +160,8 @@ internal fun LibraryTopBar(
                                 val file = state.files.firstOrNull { it.path == entry.path || it.sourcePath == entry.path }
                                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                                     Text(
-                                        file?.let { com.local.listentomusic.model.mediaTitle(it.name, it.path) }
-                                            ?: entry.path.substringAfterLast('/').substringAfterLast('\\').substringBeforeLast('.'),
+                                        file?.displayTitle
+                                            ?: com.local.listentomusic.model.mediaLeaf(entry.path).substringBeforeLast('.'),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )

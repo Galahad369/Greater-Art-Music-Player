@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Environment
+import com.local.listentomusic.BuildConfig
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.MediaSource
 import com.local.listentomusic.model.cueBounds
@@ -12,10 +13,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal fun hasLegacyLibraryAccess(context: Context): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager()
-    else context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    when {
+        BuildConfig.FOLDER_ONLY -> false
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> Environment.isExternalStorageManager()
+        else -> context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+    }
 
-internal data class PlaybackLibraryScope(val tree: String?, val excluded: Set<String>) {
+internal data class PlaybackLibraryScope(val tree: String?, val excluded: Set<String>, val grantRevision: Long = 0L) {
     suspend fun hasAccess(context: Context): Boolean = withContext(Dispatchers.IO) {
         tree?.let { AndroidScopedDiscoveryAccess(context.contentResolver).hasReadGrant(it) }
             ?: hasLegacyLibraryAccess(context)
@@ -35,7 +39,7 @@ internal data class PlaybackLibraryScope(val tree: String?, val excluded: Set<St
         if (tree == null) return if (source is MediaSource.LocalFile) rows.find { it.path == id } else null
         val key = when (source) {
             is MediaSource.LocalFile -> migrateLegacyMediaKey(base, volumes) ?: return null
-            is MediaSource.ContentUri -> base
+            is MediaSource.ContentUri -> folderDocumentKey(base)
         }
         // The index proves membership even when a provider uses opaque, non-hierarchical IDs.
         // Never guess from a basename and never use the saved URI itself to open the document.
@@ -46,4 +50,5 @@ internal data class PlaybackLibraryScope(val tree: String?, val excluded: Set<St
     }
 }
 
-internal fun UserPreferences.playbackLibraryScope() = PlaybackLibraryScope(scopedMediaTreeUri, excludedFolders.toSet())
+internal fun UserPreferences.playbackLibraryScope() =
+    PlaybackLibraryScope(scopedMediaTreeUri, excludedFolders.toSet(), folderGrantRevision)

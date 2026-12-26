@@ -247,7 +247,7 @@ class MainActivity : ComponentActivity() {
         returnScan?.cancel()
         returnScan = lifecycleScope.launch {
             if (viewModel.library.value.status == LibraryStatus.READY) kotlinx.coroutines.delay(1800)
-            viewModel.rescan()
+            if (viewModel.library.value.status != LibraryStatus.SCANNING) viewModel.rescan()
         }
     }
 
@@ -514,7 +514,8 @@ private fun PermissionAwareApp(
         onVideoBoundsChanged = onVideoBoundsChanged,
         onLibraryScreenChanged = onLibraryScreenChanged,
         onEnterPictureInPicture = onEnterPictureInPicture,
-        onGrantStorageAccess = {
+        onGrantStorageAccess = grant@{
+            if (BuildConfig.FOLDER_ONLY) return@grant
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val appSpecific = Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
