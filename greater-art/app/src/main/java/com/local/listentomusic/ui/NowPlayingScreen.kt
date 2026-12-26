@@ -1401,7 +1401,10 @@ private fun VideoPlayerStage(
                     CompactSlider(
                         value = position.coerceIn(0f, maximum),
                         onValueChange = { seeking = true; seekPosition = it },
-                        onValueChangeFinished = { onSeek(seekPosition.toLong()); seeking = false },
+                        onValueChangeFinished = {
+                            if (seeking && hasDuration) onSeek(seekPosition.toLong())
+                            seeking = false
+                        },
                         valueRange = 0f..maximum,
                         enabled = hasDuration,
                         activeColor = com.local.listentomusic.ui.theme.videoOverlayAccent(MaterialTheme.colorScheme.secondary),
@@ -2171,7 +2174,10 @@ private fun Timeline(playback: PlaybackUiState, onSeek: (Long) -> Unit) {
             val markers = if (playback.showAbRepeat && range.path == playback.currentPath) listOfNotNull(range.start, range.end) else emptyList()
             seekPosition = snapPracticePosition(it.toLong(), playback.durationMs, markers).toFloat()
         },
-        onValueChangeFinished = { onSeek(seekPosition.toLong()); seeking = false },
+        onValueChangeFinished = {
+            if (seeking && hasDuration) onSeek(seekPosition.toLong())
+            seeking = false
+        },
         valueRange = 0f..maximum,
         enabled = hasDuration,
         activeColor = MaterialTheme.colorScheme.secondary,
@@ -2229,7 +2235,7 @@ private fun WaveformTimeline(
                 seekFraction = if (hasDuration) position.toFloat() / playback.durationMs else 0f
             },
             onValueChangeFinished = {
-                if (hasDuration) {
+                if (seeking && hasDuration) {
                     onSeek((playback.durationMs.toDouble() * seekFraction).toLong())
                 }
                 seeking = false

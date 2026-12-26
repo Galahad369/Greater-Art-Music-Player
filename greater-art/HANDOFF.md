@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.63 / code 481 — Android beta, SOURCE_ONLY.** Keep the Compose BOM and slider update. Retain Kotlin Compose plugin 2.4.21 until the required CodeQL extractor supports 2.5.0. Never skip Kotlin analysis to land the update. Test video and waveform seeking, including touching the thumb without moving it.
+
 - **0.23.62 / code 480 — Android beta, SOURCE_ONLY.** Carry the Kotlin Compose plugin 2.5.0 and Compose BOM 2026.12.00 from #277. The build requires the Android 37.1 platform; target 37 and minimum 26 are unchanged. Waveform and compact seek bars use the current player position except during user scrubbing. Check tap, drag, release and ongoing progress on the actual candidate. Does not include the separate audio draft.
 
 - **0.23.61 / code 479 — Android beta, SOURCE_ONLY.** Keep the current Library row tied to the same document after a folder change. Limit file actions to eligible rows. Undo restores just the original saved Stack record, keeping newer edits to other presets. Check the folder-only APK separately from ordinary Android CI, including an in-place upgrade and cold restart. No change to playback clocks or alignment.
