@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Settings
@@ -78,6 +79,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.produceState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
@@ -113,6 +116,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.local.listentomusic.LibraryStatus
 import com.local.listentomusic.LibraryUiState
+import com.local.listentomusic.data.StorageVolumeRoot
+import com.local.listentomusic.data.storageVolumeRoots
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.data.LibraryRowSize
 import com.local.listentomusic.data.UserPreferences
@@ -132,6 +137,8 @@ import com.local.listentomusic.ui.theme.gaChromeColor
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -177,12 +184,20 @@ fun LibraryScreen(
     onReadBrowseTags: (Boolean) -> Unit = {},
     onPlayChoice: (MediaFile, List<MediaFile>?, Long?) -> Unit = { file, _, _ -> onPlay(file) },
     fullLibrary: List<MediaFile> = state.files,
+    previewState: MutableState<Boolean> = remember(state.query, preferences.activePlaylistId, preferences.scopedMediaTreeUri) {
+        mutableStateOf(false)
+    },
 ) {
     val language = preferences.appLanguage
     val focus = LocalFocusManager.current
     val resultList = rememberLazyListState()
     val completeList = rememberLazyListState()
-    var preview by remember(state.query, preferences.activePlaylistId) { mutableStateOf(false) }
+    var preview by previewState
+    val context = LocalContext.current
+    val roots by produceState<List<StorageVolumeRoot>>(emptyList(), preferences.scopedMediaTreeUri) {
+        value = withContext(Dispatchers.IO) { storageVolumeRoots(context) }
+    }
+    val visiblePath = remember(currentPath, fullLibrary, roots) { libraryCurrentPath(currentPath, fullLibrary, roots) }
     var locatePrompt by remember(currentPath) { mutableStateOf(false) }
     var locateRequest by remember { mutableStateOf<String?>(null) }
     var flash by remember { mutableStateOf<String?>(null) }
@@ -194,8 +209,8 @@ fun LibraryScreen(
         flash = null
     }
     BackHandler(enabled = preview) { closePreview() }
-    if (locatePrompt && currentPath != null) {
-        val available = fullLibrary.any { it.path == currentPath }
+    if (locatePrompt && visiblePath != null) {
+        val available = fullLibrary.any { it.path == visiblePath }
         AlertDialog(
             onDismissRequest = { locatePrompt = false },
             title = { Text(uiText(language, "Locate current song", "定位當前播放")) },
@@ -206,7 +221,7 @@ fun LibraryScreen(
                 if (available) TextButton(onClick = {
                     locatePrompt = false
                     preview = true
-                    locateRequest = currentPath
+                    locateRequest = visiblePath
                 }) { Text(uiText(language, "Show in Library", "在音樂庫顯示")) }
             },
             dismissButton = { TextButton(onClick = { locatePrompt = false }) { Text(uiText(language, "Close", "關閉")) } },
@@ -217,7 +232,7 @@ fun LibraryScreen(
         mutableStateOf<Triple<MediaFile, List<MediaFile>?, Long>?>(null)
     }
     fun chooseTrack(file: MediaFile, group: List<MediaFile>? = null) {
-        if (file.path == currentPath && isPlaying) return
+        if (file.path == visiblePath && isPlaying) return
         val position = if (file.kind == MediaKind.VIDEO && preferences.resumePlayback)
             preferences.recordingPositions[com.local.listentomusic.model.RecordingResume.key(file.path)] else null
         if (position != null) resumeChoice = Triple(file, group, position)
@@ -240,7 +255,7 @@ fun LibraryScreen(
     var deleting by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
     fun canAskToDelete(file: MediaFile) = file.reference.source is com.local.listentomusic.model.MediaSource.LocalFile ||
-        (onRequestScopedDelete != null && !file.relativePath.isNullOrBlank() && preferences.scopedMediaTreeUri != null)
+        (!preview && onRequestScopedDelete != null && !file.relativePath.isNullOrBlank() && preferences.scopedMediaTreeUri != null)
     // Selection belongs to this result set. A changed filter must not leave a
     // count for hidden files while actions operate only on visible results.
     val selectionResultKey = remember(state.files) { state.files.map { it.path } }
@@ -258,7 +273,7 @@ fun LibraryScreen(
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             if (showTopBar) LibraryTopBar(appName, state, preferences, playHistory,
-                onRefresh, onPlayHistoryEnabled, onClearPlayHistory, onSortChange, onOpenSettings)
+                onRefresh, onPlayHistoryEnabled, onClearPlayHistory, onSortChange, onOpenSettings, visibleCount = rows.size)
         },
     ) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
@@ -401,10 +416,10 @@ fun LibraryScreen(
                         singleLine = true,
                         leadingIcon = {
                             GaIconAction(Icons.Rounded.MyLocation, uiText(language, "Locate current song", "定位當前播放"),
-                                enabled = currentPath != null, onClick = {
+                                enabled = visiblePath != null, onClick = {
                                     focus.clearFocus()
                                     openRowActionsPath = null
-                                    if (rows.any { it.path == currentPath }) locateRequest = currentPath
+                                    if (rows.any { it.path == visiblePath }) locateRequest = visiblePath
                                     else locatePrompt = true
                                 }, modifier = Modifier.inspectElement("LIBRARY_LOCATE", "Find current song without playing it"))
                         },
@@ -569,8 +584,8 @@ fun LibraryScreen(
                         ) { index, item ->
                             MediaFileRow(
                                 file = item,
-                                isCurrent = item.path == currentPath,
-                                isPlaying = isPlaying && item.path == currentPath,
+                                isCurrent = item.path == visiblePath,
+                                isPlaying = isPlaying && item.path == visiblePath,
                                 isSelected = !preview && item.path in selectedPaths,
                                 located = flash == item.path,
                                 index = index,

@@ -623,8 +623,22 @@ class AppPreferences(private val context: Context) {
         return changed
     }
 
-    suspend fun deleteStack(id: String) = edit { prefs ->
-        prefs[Keys.savedStacks] = SavedStackCodec.without(prefs[Keys.savedStacks].orEmpty(), id)
+    suspend fun deleteStack(id: String) {
+        removeStackForUndo(id)
+    }
+
+    internal suspend fun removeStackForUndo(id: String): SavedStackCodec.Removed? {
+        var removed: SavedStackCodec.Removed? = null
+        edit { prefs ->
+            val (remaining, row) = SavedStackCodec.removeForUndo(prefs[Keys.savedStacks].orEmpty(), id) ?: return@edit
+            prefs[Keys.savedStacks] = remaining
+            removed = row
+        }
+        return removed
+    }
+
+    internal suspend fun restoreStack(removed: SavedStackCodec.Removed) = edit { prefs ->
+        prefs[Keys.savedStacks] = removed.restoreInto(prefs[Keys.savedStacks].orEmpty())
     }
 
     suspend fun deletePlaylist(id: String) {

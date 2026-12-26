@@ -26,9 +26,18 @@ import org.junit.Test
 class LibraryLocateSelectionTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun openResults(indexed: Boolean = true, count: Int = 1) {
-        val current = MediaFile("/current.mp3", "Current.mp3", 60000, 1, 0, MediaKind.AUDIO)
-        val match = MediaFile("/other.mp3", "Other.mp3", 60000, 1, 0, MediaKind.AUDIO)
+    private fun openResults(indexed: Boolean = true, count: Int = 1, scoped: Boolean = false) {
+        val provider = "content://com.android.externalstorage.documents"
+        val tree = "$provider/tree/primary%3AMusic"
+        fun song(name: String): MediaFile {
+            val document = "primary%3AMusic%2F$name.mp3"
+            val path = if (scoped) "$provider/document/$document" else "/${name.lowercase()}.mp3"
+            return MediaFile(path, "$name.mp3", 60000, 1, 0, MediaKind.AUDIO,
+                sourcePath = if (scoped) "$tree/document/$document" else path,
+                relativePath = if (scoped) "$name.mp3" else null)
+        }
+        val current = song("Current")
+        val match = song("Other")
         val matches = listOf(match) + (2..count).map {
             MediaFile("/other$it.mp3", "Other $it.mp3", 60000, 1, 0, MediaKind.AUDIO)
         }
@@ -36,8 +45,10 @@ class LibraryLocateSelectionTest {
         compose.setContent {
             GreaterArtTheme(ThemeMode.DARK) {
                 LibraryScreen(
-                    appName = "Greater Art", state = results, preferences = UserPreferences(showThumbnails = false),
-                    playHistory = emptyList(), currentPath = current.path, contentPadding = PaddingValues(0.dp),
+                    appName = "Greater Art", state = results,
+                    preferences = UserPreferences(showThumbnails = false, scopedMediaTreeUri = if (scoped) tree else null),
+                    playHistory = emptyList(), currentPath = current.sourcePath, contentPadding = PaddingValues(0.dp),
+                    isPlaying = scoped, onRequestScopedDelete = { error("Preview must not delete") },
                     onChooseScopedFolder = {}, onRefresh = { error("Locate must not scan") },
                     onPlayHistoryEnabled = {}, onClearPlayHistory = {},
                     onQueryChange = { error("Locate must preserve the filter") }, onSortChange = {},
@@ -47,10 +58,29 @@ class LibraryLocateSelectionTest {
                     onShareCurrentList = {}, onShareSelectedFiles = {}, onToggleFavourite = {}, onLoadThumbnail = { null },
                     onOpenSettings = {}, onStackTogether = { false }, onPlay = { error("Locate must not start playback") },
                     onEditDisplay = {}, onCreateRule = {}, onAddSelected = { _, _ -> }, onCreateSelected = { _, _ -> },
-                    showTopBar = false, fullLibrary = if (indexed) listOf(current) + matches else matches,
+                    showTopBar = scoped, fullLibrary = if (indexed) listOf(current) + matches else matches,
                 )
             }
         }
+    }
+
+    @Test fun treePlaybackPreviewsTheIndexedSongWithoutReplayOrScopedDelete() {
+        openResults(scoped = true)
+        compose.onNodeWithText("1 file • offline").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Locate current song").performClick()
+        compose.onNodeWithText("Show in Library").performClick()
+        compose.onNodeWithText("2 files • offline").assertIsDisplayed()
+        compose.onNodeWithText("Current").performClick()
+        compose.onAllNodesWithContentDescription("Actions")[0].performClick()
+        compose.onNodeWithContentDescription("Delete").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Add to list").performClick()
+        compose.onNodeWithText("Delete original file", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Manage or delete this original in Android Files.").assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Back to results").performClick()
+        compose.onNodeWithText("1 file • offline").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Actions").performClick()
+        compose.onNodeWithContentDescription("Delete").assertIsDisplayed()
     }
 
     @Test fun missingSongExplainsAndBackKeepsSearchAndScroll() {

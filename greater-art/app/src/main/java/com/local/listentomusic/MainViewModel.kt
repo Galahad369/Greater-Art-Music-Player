@@ -1157,9 +1157,8 @@ class MainViewModel internal constructor(
 
     fun deleteStack(id: String) {
         viewModelScope.launch {
-            val old = preferences.current().savedStacks.firstOrNull { it.id == id } ?: return@launch
-            preferences.deleteStack(id)
-            offerUndo("Stack removed") { preferences.saveStack(old) }
+            val removed = preferences.removeStackForUndo(id) ?: return@launch
+            offerUndo("Stack removed") { preferences.restoreStack(removed) }
         }
     }
     fun addToPlaylist(id: String, path: String) = updatePreference { preferences.addToPlaylist(id, path) }

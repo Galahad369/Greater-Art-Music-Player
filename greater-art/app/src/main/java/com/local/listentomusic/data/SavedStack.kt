@@ -60,6 +60,29 @@ internal object SavedStackCodec {
         return if (index == old.size) lines.joinToString("\n") else null
     }
 
+    private fun idToken(row: String) = row.substringBefore('|').trimEnd('=')
+
+    // Retain only the deleted row, not a decoded copy or a stale snapshot of all presets.
+    class Removed(private val row: String, private val index: Int) {
+        fun restoreInto(current: String): String {
+            if (current.isEmpty()) return row
+            val lines = current.split('\n').toMutableList()
+            val token = SavedStackCodec.idToken(row)
+            if (lines.any { SavedStackCodec.idToken(it) == token }) return current
+            lines.add(index.coerceAtMost(lines.size), row)
+            return lines.joinToString("\n")
+        }
+    }
+
+    fun removeForUndo(raw: String, id: String): Pair<String, Removed>? {
+        val token = encode(id)
+        val lines = raw.split('\n').toMutableList()
+        val index = lines.indices.singleOrNull { idToken(lines[it]) == token } ?: return null
+        val row = lines.removeAt(index)
+        if (decode(row).singleOrNull()?.id != id) return null
+        return lines.joinToString("\n") to Removed(row, index)
+    }
+
     fun without(raw: String, id: String): String {
         val prefix = encode(id) + "|"
         return raw.split('\n').filterNot { it.startsWith(prefix) }.joinToString("\n")

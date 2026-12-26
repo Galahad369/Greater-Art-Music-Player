@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.60 (code 478)**
+Current source: **0.23.61 (code 479)**
 Allowed consumed transition: **0.23.52 (code 470) -> 0.23.58 (code 476)**
 Parallel builds consumed 0.23.53 through 0.23.57 (codes 471–475). Reserve these version identities only.
 
@@ -590,3 +590,4 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.58 (code 476): Keep the home widget usable on cold start and give widget and Play/Pause controls touch feedback. SOURCE_ONLY.
 - 0.23.59 (code 477): Update the Android Gradle plugin to 9.5.3 and AndroidX Core to 1.20.0; retain SDK 37 and current Compose UI APIs. SOURCE_ONLY.
 - 0.23.60 (code 478): Add folder-only Play storage and preserve exact media links across folder upgrades and restarts. SOURCE_ONLY.
+- 0.23.61 (code 479): Keep Locate and preview actions consistent with selected folders and preserve deleted Stack records on Undo. SOURCE_ONLY.

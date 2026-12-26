@@ -46,6 +46,7 @@ internal fun LibraryTopBar(
     onClearPlayHistory: () -> Unit,
     onSortChange: (SortMode) -> Unit,
     onOpenSettings: () -> Unit,
+    visibleCount: Int = state.files.size,
 ) {
     val language = preferences.appLanguage
     val activePlaylist = preferences.playlists.firstOrNull { it.id == preferences.activePlaylistId }
@@ -75,7 +76,7 @@ internal fun LibraryTopBar(
                         Column {
                             Text(appName, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                uiText(language, "${state.files.size} files • offline", "${state.files.size} 個檔案 • 離線"),
+                                uiText(language, "$visibleCount files • offline", "$visibleCount 個檔案 • 離線"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
