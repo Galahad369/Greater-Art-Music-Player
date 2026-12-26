@@ -124,6 +124,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -2216,8 +2217,10 @@ private fun WaveformTimeline(
         }
     }
 
+    val sliderState = remember(playback.currentPath) { SliderState(fraction) }
+    sliderState.value = fraction
     Slider(
-            value = fraction,
+            state = sliderState,
             onValueChange = {
                 seeking = true
                 val range = com.local.listentomusic.playback.PracticeLoop.state.value
@@ -2231,7 +2234,6 @@ private fun WaveformTimeline(
                 }
                 seeking = false
             },
-            valueRange = 0f..1f,
             enabled = hasDuration,
             modifier = Modifier.fillMaxWidth().height(56.dp),
             thumb = {
@@ -2302,11 +2304,12 @@ internal fun CompactSlider(
         animationSpec = androidx.compose.animation.core.tween(100),
         label = "sliderFill",
     )
+    val sliderState = remember(valueRange) { SliderState(value, trackRange = valueRange) }
+    sliderState.value = value
     Slider(
-        value = value,
+        state = sliderState,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
-        valueRange = valueRange,
         enabled = enabled,
         interactionSource = interactions,
         modifier = modifier.fillMaxWidth().height(48.dp).inspectElement("PLAYBACK_TIMELINE", "Drag to seek playback"),

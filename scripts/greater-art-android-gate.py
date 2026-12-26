@@ -50,8 +50,18 @@ def source() -> tuple[dict, dict[str, str | None]]:
 
 
 def preflight(args):
-    compile_sdk = re.search(r"^\s*compileSdk\s*=\s*(\d+)",
-                            (PROJECT / "app/build.gradle.kts").read_text(encoding="utf-8"), re.M)[1]
+    gradle = (PROJECT / "app/build.gradle.kts").read_text(encoding="utf-8")
+    released = re.search(r"^\s*compileSdk\s*\{\s*version\s*=\s*release\((\d+)\)"
+                         r"\s*\{\s*minorApiLevel\s*=\s*(\d+)\s*\}\s*\}", gradle, re.M)
+    legacy = re.search(r"^\s*compileSdk\s*=\s*(\d+)\s*$", gradle, re.M)
+    if released:
+        compile_sdk = f"{released[1]}.{released[2]}"
+        platforms = (compile_sdk,)
+    elif legacy:
+        compile_sdk = legacy[1]
+        platforms = (compile_sdk, f"{compile_sdk}.0")
+    else:
+        raise ValueError("Cannot determine the Android compile SDK from app/build.gradle.kts")
     java_major = re.search(r"^toolchainVersion=(\d+)",
                            (PROJECT / "gradle/gradle-daemon-jvm.properties").read_text(encoding="utf-8"), re.M)[1]
     sdk_paths = [args.sdk] if args.sdk else [os.getenv("ANDROID_HOME"), os.getenv("ANDROID_SDK_ROOT")]
@@ -64,7 +74,7 @@ def preflight(args):
         sdk_paths.append(Path(os.getenv("LOCALAPPDATA", Path.home())) / "Android/Sdk")
     sdk = next((path for entry in sdk_paths if entry for path in [Path(entry).resolve()]
                 if any((path / f"platforms/android-{api}/android.jar").is_file()
-                       for api in (compile_sdk, f"{compile_sdk}.0"))), None)
+                       for api in platforms)), None)
     # Resolve a JDK, not the first java.exe on PATH. Daemon criteria are pinned.
     jdk_paths = [args.java_home] if args.java_home else [os.getenv("JAVA_HOME"),
         *sorted((Path(os.getenv("ProgramFiles", "C:/Program Files")) / "Android/openjdk").glob("jdk-*"), reverse=True),
