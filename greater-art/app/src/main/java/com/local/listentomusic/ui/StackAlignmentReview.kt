@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -17,10 +19,15 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.local.listentomusic.data.AppLanguage
@@ -61,13 +68,15 @@ internal fun StackAlignmentReview(
     slots: List<StackSlot>,
     alignment: StackAlignmentProgress,
     onDismiss: () -> Unit,
-    onApply: () -> Unit,
+    onApply: (Set<String>) -> Unit,
     onManualOffset: (String) -> Unit,
     onWiderPictureSearch: () -> Unit,
 ) {
     val picture = alignment.method == StackAlignmentMethod.PICTURE
     val eligible = alignment.eligiblePaths.toSet()
-    val reviewed = if (alignment.applied) alignment.results.filterValues { it.confident } else alignment.proposal
+    var optedIn by remember(alignment) { mutableStateOf(emptySet<String>()) }
+    val selected = alignment.timingsForApply(optedIn)
+    val reviewed = if (alignment.applied) alignment.appliedTimings else alignment.proposal
     val reference = slots.firstOrNull { it.file.path == alignment.primaryPath }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -120,7 +129,9 @@ internal fun StackAlignmentReview(
                     }
                 }
                 items(slots.filter { it.file.path in eligible }, key = { it.file.path }) { slot ->
-                    val result = reviewed[slot.file.path]
+                    val path = slot.file.path
+                    val alternative = if (picture) alignment.pictureAlternatives[path] else null
+                    val result = reviewed[path] ?: if (!alignment.applied) alternative?.timing else null
                     val currentMs = (slot.alignmentOffsetUs ?: slot.offsetMs * 1000.0) / 1000.0
                     GaDivider()
                     Column(
@@ -129,7 +140,24 @@ internal fun StackAlignmentReview(
                     ) {
                         Text(slot.file.name, style = MaterialTheme.typography.titleSmall,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (result == null) {
+                        if (alternative != null) {
+                            Text(uiText(language, "The pictures match, but one offset cannot line up every cut.",
+                                "畫面相符，但無法用同一個偏移對齊每次切換。"), style = MaterialTheme.typography.bodySmall)
+                            if (!alignment.applied) {
+                                Row(Modifier.fillMaxWidth().heightIn(min = GaControl.touchTarget)
+                                    .testTag("STACK_ALIGNMENT_APPROXIMATE_$path")
+                                    .toggleable(value = path in optedIn, role = Role.Checkbox) { include ->
+                                        optedIn = if (include) optedIn + path else optedIn - path
+                                    }, verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
+                                    Checkbox(checked = path in optedIn, onCheckedChange = null)
+                                    Text(uiText(language, "Include approximate timing", "採用近似時間"),
+                                        style = MaterialTheme.typography.bodyMedium)
+                                }
+                            } else if (result == null) {
+                                Text(uiText(language, "Kept unchanged", "保持不變"), style = MaterialTheme.typography.bodySmall)
+                            }
+                        } else if (result == null) {
                             val unfinished = alignment.quickPictureTimedOut &&
                                 alignment.eligiblePaths.indexOf(slot.file.path) >= alignment.completed
                             Text(
@@ -175,7 +203,7 @@ internal fun StackAlignmentReview(
             Text(
                 when {
                     alignment.applied -> uiText(language, "Timing was applied, not verified. Listen and adjust if needed.", "已套用時間調整，但尚未驗證。請聆聽並按需要調整。")
-                    alignment.proposal.isNotEmpty() -> uiText(language, "Applying timing briefly pauses the Stack. Listen to check the result.", "套用時間調整時，疊播會短暫暫停。請聆聽並檢查結果。")
+                    selected.isNotEmpty() -> uiText(language, "Applying timing briefly pauses the Stack. Listen to check the result.", "套用時間調整時，疊播會短暫暫停。請聆聽並檢查結果。")
                     else -> uiText(language, "Uncertain matches kept unchanged", "未能確認的匹配保持不變")
                 },
                 Modifier.testTag("STACK_ALIGNMENT_CAUTION"),
@@ -187,10 +215,10 @@ internal fun StackAlignmentReview(
                 TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = GaControl.touchTarget)) {
                     Text(uiText(language, "Close", "關閉"))
                 }
-                if (alignment.proposal.isNotEmpty()) {
-                    Button(onClick = onApply, modifier = Modifier.heightIn(min = GaControl.touchTarget).testTag("STACK_ALIGNMENT_APPLY")) {
+                if (selected.isNotEmpty()) {
+                    Button(onClick = { onApply(optedIn) }, modifier = Modifier.heightIn(min = GaControl.touchTarget).testTag("STACK_ALIGNMENT_APPLY")) {
                         Text(uiText(language, "Apply timing ({count})", "套用時間調整（{count}）")
-                            .replace("{count}", alignment.proposal.size.toString()))
+                            .replace("{count}", selected.size.toString()))
                     }
                 }
             }

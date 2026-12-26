@@ -20,7 +20,10 @@ import kotlin.math.roundToLong
 
 internal const val STACK_PCM_WINDOW_REVISION = 2
 
-internal data class StackPcmWindow(val mono: FloatArray, val side: FloatArray, val sampleRate: Int, val stereo: Boolean)
+internal data class StackPcmWindow(
+    val mono: FloatArray, val side: FloatArray, val sampleRate: Int, val stereo: Boolean,
+    val completeNativeWindow: Boolean = false,
+)
 
 /** Analysis only. Never attaches to a Surface or creates an audible output. */
 internal suspend fun decodeStackPcmWindow(file: MediaFile, startMs: Long, lengthMs: Long,
@@ -95,7 +98,10 @@ internal suspend fun decodeStackPcmWindow(file: MediaFile, startMs: Long, length
                 previous = i
             }
         }
-        return StackPcmWindow(mono.copyOf(last + 1), side.copyOf(last + 1), analysisRate, channels >= 2)
+        // A late final packet does not rule out a gap earlier in the attack.
+        val complete = requestedRate == null && counts.size.toLong() == lengthMs * analysisRate / 1000 &&
+            counts.all { it == 1 }
+        return StackPcmWindow(mono.copyOf(last + 1), side.copyOf(last + 1), analysisRate, channels >= 2, complete)
     }
     val native = try { NativeWavPcm.openOrNull(file, context) }
     catch (unsupported: ParserException) {

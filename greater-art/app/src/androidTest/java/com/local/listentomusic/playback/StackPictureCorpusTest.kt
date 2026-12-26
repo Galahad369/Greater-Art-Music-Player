@@ -86,6 +86,12 @@ class StackPictureCorpusTest {
         for (i in listOf(1, 2, 4)) {
             assertTrue("Take ${i + 1} should match within 2 ms of zero", result[i]?.let { kotlin.math.abs(it) <= 2_000.0 } == true)
         }
-        assertTrue("Mixed-cadence take should match at +12 to +28 ms", result[3]?.let { it in 12_000.0..28_000.0 } == true)
+        assertNull("Mixed-cadence timing must never enter default Apply", result[3])
+        val alternative = analysis.alternatives.getValue(tracks[4].path)
+        assertTrue("Keep the measured transition estimate at +12 to +28 ms",
+            alternative.transitionOffsetUs in 12_000.0..28_000.0)
+        assertTrue("An opt-in approximation must fit the common source timeline",
+            alternative.timing.offsetUs > -8_333.333334 && alternative.timing.offsetUs <= 0.0)
+        assertTrue("No optional rescue for a missing picture match", tracks[1].path !in analysis.alternatives)
     }
 }

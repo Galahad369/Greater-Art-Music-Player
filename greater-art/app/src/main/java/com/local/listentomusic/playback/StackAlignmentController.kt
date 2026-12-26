@@ -32,7 +32,14 @@ data class StackAlignmentProgress(val running: Boolean = false, val completed: I
     val eligiblePaths: List<String> = emptyList(),
     val results: Map<String, StackAlignment> = emptyMap(),
     val pictureFailures: Map<String, StackPictureFailure> = emptyMap(),
+    val pictureAlternatives: Map<String, StackPictureAlternative> = emptyMap(),
+    val appliedTimings: Map<String, StackAlignment> = emptyMap(),
 ) {
+    internal fun timingsForApply(optedIn: Set<String>): Map<String, StackAlignment> {
+        if (running || failed || applied) return emptyMap()
+        if (method != StackAlignmentMethod.PICTURE || optedIn.isEmpty()) return proposal
+        return proposal + pictureAlternatives.filterKeys { it in optedIn }.mapValues { it.value.timing }
+    }
     internal fun belongsTo(session: StackSession): Boolean =
         session.active && primaryPath == session.primaryPath && paths == session.slots.map { it.file.path }
 
@@ -101,8 +108,8 @@ object StackAlignmentController {
                             StackPictureAlign(context.applicationContext)
                                 .estimateAll(referenceFile, files, pictureSearch, progress)
                         else null
-                        val matches = pictureResult?.matches ?: StackAudioAlign(context.applicationContext)
-                            .estimateAll(referenceFile, files, progress)
+                        val matches = if (method == StackAlignmentMethod.PICTURE) requireNotNull(pictureResult).matches
+                            else StackAudioAlign(context.applicationContext).estimateAll(referenceFile, files, progress)
                         ensureActive()
                         if (unchanged() && StackPlayback.transportRevision == intent) {
                             val proposal = matches.filterValues { it.confident }
@@ -110,7 +117,8 @@ object StackAlignmentController {
                                 completed = if (pictureResult == null) companions.size else mutable.value.completed,
                                 matched = proposal.size, proposal = proposal, results = matches, readingPictureReference = false,
                                 quickPictureTimedOut = pictureResult?.quickTimedOut == true,
-                                pictureFailures = pictureResult?.failures.orEmpty())
+                                pictureFailures = pictureResult?.failures.orEmpty(),
+                                pictureAlternatives = pictureResult?.alternatives.orEmpty())
                         }
                     } finally { watcher.cancel() }
                 }
@@ -129,15 +137,17 @@ object StackAlignmentController {
 
     fun cancel() { job?.cancel() }
 
-    fun apply() {
+    fun apply(reviewed: StackAlignmentProgress, optedIn: Set<String>) {
         val pending = mutable.value
-        if (pending.running || pending.proposal.isEmpty()) return
+        if (pending !== reviewed) return
+        val selected = pending.timingsForApply(optedIn)
+        if (selected.isEmpty()) return
         if (!pending.belongsTo(StackPlayback.state.value)) {
             discard()
             return
         }
-        StackPlayback.setAlignments(pending.proposal)
-        mutable.value = pending.copy(proposal = emptyMap(), applied = true)
+        StackPlayback.setAlignments(selected, fromReview = true)
+        mutable.value = pending.copy(proposal = emptyMap(), applied = true, appliedTimings = selected, matched = selected.size)
     }
 
     fun discard() {

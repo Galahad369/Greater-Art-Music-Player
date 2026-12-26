@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,8 @@ import com.local.listentomusic.ui.NowPlayingScreen
 import com.local.listentomusic.ui.UiInspectorHost
 import com.local.listentomusic.ui.UiInspectorState
 import com.local.listentomusic.ui.inspectElement
+import com.local.listentomusic.ui.theme.GaControl
+import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.MediaAdaptiveTheme
 import com.local.listentomusic.ui.uiText
 import com.local.listentomusic.ui.components.VideoSurfaceOwner
@@ -67,7 +70,9 @@ internal fun PlayerWindowExpandedContent(
     onShare: (Intent) -> Unit,
     onShareFailure: (String) -> Unit,
 ) {
-    val playback by viewModel.playback.collectAsState()
+    val playback by viewModel.displayedPlayback.collectAsStateWithLifecycle(
+        initialValue = remember(viewModel) { viewModel.playback.value },
+    )
     val queue by viewModel.queue.collectAsState()
     val library by viewModel.library.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -211,39 +216,36 @@ internal fun PlayerWindowExpandedContent(
                                 onToolbarBoundsChanged = { toolbarBottom = it.bottom },
                                 toolbarInputModifier = toolbarInput,
                                 toolbarCenterContent = {
-                                    if (settings.developerMode) Box(Modifier.fillMaxSize()) {
-                                        DeveloperDiagnosticsBadge(diagnostics.warning.value, diagnostics::openPanel,
-                                            Modifier.align(Alignment.TopCenter).padding(top = 2.dp))
+                                    // A drag starting just under the status bar can open the
+                                    // notification shade. Draw the grip on the actions' centerline.
+                                    Box(
+                                        Modifier.width(EXPANDED_PULL_HANDLE_WIDTH_DP.dp)
+                                            .heightIn(min = GaControl.touchTarget)
+                                            .inspectElement(
+                                                "EXPANDED_MINI_PULL_HANDLE",
+                                                "Pull down to reveal the page or app behind Now Playing",
+                                            ),
+                                        contentAlignment = Alignment.TopCenter,
+                                    ) {
+                                        if (settings.developerMode) {
+                                            DeveloperDiagnosticsBadge(
+                                                diagnostics.warning.value,
+                                                diagnostics::openPanel,
+                                                belowPullHandle = true,
+                                            )
+                                        }
+                                        Box(
+                                            Modifier.padding(top = GaControl.touchTarget / 2 - GaSpacing.micro)
+                                                .size(width = 64.dp, height = GaSpacing.xs)
+                                                .background(
+                                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
+                                                    RoundedCornerShape(999.dp),
+                                                ),
+                                        )
                                     }
                                 },
                             )
                         }
-                    }
-                }
-
-                // Visual handle only. Its parent toolbar owns drag recognition;
-                // this layer must not intercept the buttons underneath it.
-                if (!fullscreen) {
-                    Box(
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .width(EXPANDED_PULL_HANDLE_WIDTH_DP.dp)
-                            .height(52.dp)
-                            .inspectElement(
-                                "EXPANDED_MINI_PULL_HANDLE",
-                                "Pull down to reveal the page or app behind Now Playing",
-                            ),
-                        contentAlignment = Alignment.TopCenter,
-                    ) {
-                        Box(
-                            Modifier
-                                .padding(top = 2.dp)
-                                .size(width = 64.dp, height = 4.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
-                                    RoundedCornerShape(999.dp),
-                                ),
-                        )
                     }
                 }
             }

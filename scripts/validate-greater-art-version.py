@@ -562,17 +562,23 @@ def validate_current_state(errors: list[str], require_release: bool) -> None:
     current_apk = ROOT / RELEASES_REL / f"GreaterArt-{gradle_version}.apk"
     latest_apk = ROOT / RELEASES_REL / f"GreaterArt-{latest_version}.apk"
 
-    latest_tuple = parse_version(latest_version)
+    # Android updates follow versionCode. The move from 1.x previews to 0.x
+    # beta names deliberately reverses the order of the displayed versions.
+    version_codes = dict(tracked)
+    if len(version_codes) != len(tracked):
+        fail(errors, "VERSION_RULES must not reuse a version name")
+    if version_codes.get(latest_version) != latest_code:
+        fail(errors, "Latest verified APK name and code must match the version ledger")
     for release_apk in sorted((ROOT / RELEASES_REL).glob("*.apk")):
         match = APK_NAME_RE.fullmatch(release_apk.name)
         if not match:
             fail(errors, f"invalid release APK filename in current tree: {release_apk.relative_to(ROOT)}")
             continue
         artifact_version = match.group(1)
-        artifact_tuple = parse_version(artifact_version)
-        if artifact_tuple > latest_tuple and not (
-            state == "VERIFIED" and artifact_version == gradle_version
-        ):
+        artifact_code = version_codes.get(artifact_version)
+        if artifact_code is None:
+            fail(errors, f"APK version {artifact_version} is not in the version ledger")
+        elif artifact_code > latest_code:
             fail(
                 errors,
                 f"unverified APK newer than Latest verified APK is present: "

@@ -1,5 +1,7 @@
 package com.local.listentomusic.playback
 
+import com.local.listentomusic.model.StackAudioSide
+
 import kotlin.math.*
 
 internal const val PCM_BLOCK_FRAMES = 1024
@@ -18,7 +20,8 @@ internal class PcmFrameClock(private val base: Long, private val speed: Double =
 }
 
 internal data class PcmVoice(val rate: Int, val offsetUs: Double = 0.0,
-    val gain: Float = 1f, val muted: Boolean = false, val solo: Boolean = false) {
+    val gain: Float = 1f, val muted: Boolean = false, val solo: Boolean = false,
+    val side: StackAudioSide = StackAudioSide.STEREO) {
     init { require(rate in 8000..192000 && offsetUs.isFinite() && abs(offsetUs) <= 30_000_000 && gain.isFinite() && gain in 0f..1f) }
     val offsetFrames = offsetUs * rate / 1_000_000
     val wholeOffsetFrame = floor(offsetFrames).toLong()

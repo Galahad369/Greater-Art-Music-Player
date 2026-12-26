@@ -53,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.graph.presentGraph
 import com.local.listentomusic.ui.components.GaChromeSurface
+import com.local.listentomusic.ui.components.GaIconAction
 import com.local.listentomusic.ui.theme.GaControl
 import com.local.listentomusic.ui.theme.GaRadius
 import com.local.listentomusic.ui.theme.GaSpacing
@@ -471,7 +472,7 @@ private fun GraphTool(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
         contentPadding = PaddingValues(horizontal = GaSpacing.xs, vertical = GaSpacing.xs),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, Modifier.size(21.dp))
+            Icon(icon, null, Modifier.size(GaControl.icon))
             Spacer(Modifier.height(2.dp))
             Text(label, style = MaterialTheme.typography.labelSmall)
         }
@@ -490,7 +491,7 @@ private fun GraphControls(options: GraphOptions, onSave: (GraphOptions) -> Unit,
                     Text(text("Obsidian-style display and forces"), style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, text("Close")) }
+                GaIconAction(Icons.Rounded.Close, text("Close"), onClose)
             }
         }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {

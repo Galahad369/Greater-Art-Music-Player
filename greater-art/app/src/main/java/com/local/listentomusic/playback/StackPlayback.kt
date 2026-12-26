@@ -1,6 +1,7 @@
 package com.local.listentomusic.playback
 
 import com.local.listentomusic.model.MediaFile
+import com.local.listentomusic.model.StackAudioSide
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -17,6 +18,8 @@ data class StackSlot(
     val alignmentOffsetUs: Double? = null,
     /** A failed decorative video does not make its audio voice unavailable. */
     val videoUnavailable: Boolean = false,
+    val side: StackAudioSide = StackAudioSide.STEREO,
+    val sideAvailable: Boolean = true,
 )
 
 data class StackSession(
@@ -113,8 +116,6 @@ internal const val STACK_INITIAL_SEEK_LEAD_MS = 150L
 /** A parked voice starts once the master is this close to its parked position. */
 internal const val STACK_ENTRY_LEAD_MS = 25L
 internal const val STACK_SYNC_TICK_MS = 50L
-/** Poll interval while the session is paused and not waiting on the start gate. */
-internal const val STACK_IDLE_TICK_MS = 250L
 internal const val STACK_BUFFER_GRACE_MS = 300L
 internal const val STACK_CONTROLLED_SEEK_GRACE_MS = 1_000L
 
@@ -163,11 +164,12 @@ object StackPlayback {
     const val MAX_TRACKS = 8
     private val mutable = MutableStateFlow(StackSession())
     val state = mutable.asStateFlow()
-    internal var startCommand: ((List<MediaFile>) -> Boolean)? = null
+    internal var startCommand: ((List<MediaFile>, Map<String, StackAudioSide>) -> Boolean)? = null
     internal var addCommand: ((MediaFile) -> Boolean)? = null
     internal var removeCommand: ((String) -> Unit)? = null
     internal var primaryCommand: ((String) -> Unit)? = null
     internal var volumeCommand: ((String, Float) -> Unit)? = null
+    internal var sideCommand: ((String, StackAudioSide) -> Unit)? = null
     internal var muteCommand: ((String) -> Unit)? = null
     internal var soloCommand: ((String) -> Unit)? = null
     internal var playCommand: (() -> Unit)? = null
@@ -178,19 +180,25 @@ object StackPlayback {
     internal var stopCommand: (() -> Unit)? = null
     internal var videoCommand: ((String, Any, androidx.media3.ui.PlayerView?) -> Unit)? = null
 
-    fun start(files: List<MediaFile>): Boolean { transportRevision++; return startCommand?.invoke(files) ?: false }
+    fun start(files: List<MediaFile>, sides: Map<String, StackAudioSide> = emptyMap()): Boolean {
+        transportRevision++
+        return startCommand?.invoke(files, sides) ?: false
+    }
     fun add(file: MediaFile): Boolean = addCommand?.invoke(file) ?: false
     fun remove(path: String) { removeCommand?.invoke(path) }
     fun setPrimary(path: String) { primaryCommand?.invoke(path) }
     fun setVolume(path: String, volume: Float) { volumeCommand?.invoke(path, volume) }
+    fun setSide(path: String, side: StackAudioSide) { sideCommand?.invoke(path, side) }
     fun toggleMute(path: String) { muteCommand?.invoke(path) }
     fun toggleSolo(path: String) { soloCommand?.invoke(path) }
     fun play() { transportRevision++; playCommand?.invoke() }
     fun pause() { transportRevision++; pauseCommand?.invoke() }
     fun seek(positionMs: Long) { transportRevision++; seekCommand?.invoke(positionMs) }
     fun setLoop(enabled: Boolean) { loopCommand?.invoke(enabled) }
-    internal var alignmentsCommand: ((Map<String, StackAlignment>) -> Unit)? = null
-    fun setAlignments(alignments: Map<String, StackAlignment>) { alignmentsCommand?.invoke(alignments) }
+    internal var alignmentsCommand: ((Map<String, StackAlignment>, Boolean) -> Unit)? = null
+    fun setAlignments(alignments: Map<String, StackAlignment>, fromReview: Boolean = false) {
+        alignmentsCommand?.invoke(alignments, fromReview)
+    }
     fun setOffsets(offsets: Map<String, Long>) { offsetsCommand?.invoke(offsets) }
     fun setOffset(path: String, offsetMs: Long) = setOffsets(mapOf(path to offsetMs))
     fun stop() { transportRevision++; stopCommand?.invoke() }
@@ -203,7 +211,7 @@ object StackPlayback {
     }
     internal fun detach() {
         startCommand = null; addCommand = null; removeCommand = null; primaryCommand = null
-        volumeCommand = null; muteCommand = null; soloCommand = null
+        volumeCommand = null; sideCommand = null; muteCommand = null; soloCommand = null
         playCommand = null; pauseCommand = null; seekCommand = null; loopCommand = null; offsetsCommand = null; alignmentsCommand = null; stopCommand = null
         videoCommand = null
         StackQueueNavigation.forget()

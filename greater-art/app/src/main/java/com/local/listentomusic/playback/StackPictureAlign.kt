@@ -25,7 +25,8 @@ import java.nio.ByteBuffer
 
 internal class StackPictureAlign(private val context: Context) {
     data class Result(val matches: Map<String, StackAlignment>, val quickTimedOut: Boolean,
-        val failures: Map<String, StackPictureFailure> = emptyMap())
+        val failures: Map<String, StackPictureFailure> = emptyMap(),
+        val alternatives: Map<String, StackPictureAlternative> = emptyMap())
 
     suspend fun estimateAll(
         primary: MediaFile,
@@ -35,6 +36,7 @@ internal class StackPictureAlign(private val context: Context) {
     ): Result = withContext(Dispatchers.Default) {
         val result = linkedMapOf<String, StackAlignment>()
         val failures = linkedMapOf<String, StackPictureFailure>()
+        val alternatives = linkedMapOf<String, StackPictureAlternative>()
         val completed = mutableSetOf<String>()
         var referenceFinished = false
         var currentPath = primary.path
@@ -47,8 +49,8 @@ internal class StackPictureAlign(private val context: Context) {
                 return
             }
             val reference = (referenceRead as StackPictureReadResult.Ready).samples
-            val anchors = prepareStackPictureReference(reference.frames) { analysisContext.ensureActive() }
-            if (anchors == null) {
+            val reviewer = StackPictureReviewer(reference.frames, reference.windows, search) { analysisContext.ensureActive() }
+            if (!reviewer.hasReference) {
                 failures[primary.path] = StackPictureFailure.INSUFFICIENT_REFERENCE
                 companions.forEach { failures[it.path] = StackPictureFailure.REFERENCE_UNAVAILABLE }
                 return
@@ -60,9 +62,11 @@ internal class StackPictureAlign(private val context: Context) {
                 currentPath = file.path
                 when (val read = readSamples(file, search, reference.windows)) {
                     is StackPictureReadResult.Failed -> failures[file.path] = read.reason
-                    is StackPictureReadResult.Ready -> estimateStackPictureOffset(anchors, read.samples.frames, search) {
-                        analysisContext.ensureActive()
-                    }?.let { result[file.path] = it }
+                    is StackPictureReadResult.Ready -> reviewer.review(read.samples.frames)?.let { suggestion ->
+                        if (suggestion.optional) alternatives[file.path] =
+                            StackPictureAlternative(suggestion.timing, suggestion.transitionOffsetUs)
+                        else result[file.path] = suggestion.timing
+                    }
                 }
                 completed += file.path
                 withContext(Dispatchers.Main.immediate) { onProgress(index + 1) }
@@ -81,7 +85,7 @@ internal class StackPictureAlign(private val context: Context) {
             for (file in companions) if (file.path !in completed && file.path !in failures)
                 failures[file.path] = StackPictureFailure.QUICK_TIME_LIMIT
         }
-        Result(result, timedOut, failures)
+        Result(result, timedOut, failures, alternatives)
     }
 
     internal suspend fun readSamples(
@@ -272,8 +276,8 @@ internal class StackPictureAlign(private val context: Context) {
         val submittedTimes = if (batchBuffers) ArrayList<Long>() else null
         val returnedTimes = if (batchBuffers) ArrayList<Long>() else null
         val analysisContext = currentCoroutineContext()
-        val sampler = StackPictureNearestSampler(30, end - clipStartUs) { time, pixels ->
-            stackPictureFrame(time, pixels)?.let(frames::add)
+        val sampler = StackPictureNearestSampler(30, end - clipStartUs) { time, pixels, previous ->
+            stackPictureFrame(time, pixels, previous)?.let(frames::add)
         }
         fun feedInput(waitUs: Long): Boolean {
             analysisContext.ensureActive()
