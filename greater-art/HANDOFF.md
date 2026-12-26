@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.66 / code 484 — Android beta, SOURCE_ONLY.** Use the exact paused position for audio and video. Rounding a paused seek down to a half-second moved the thumb after release. Keep the existing 500 ms buckets while playing. Compare the visible thumb with the paused media session at a non-round time. The separate 0.23.65 test is not included.
+
 - **0.23.64 / code 482 — Android beta, SOURCE_ONLY.** Keep the audio waveform, practice markers and time labels in separate rows. The previous overlay placed both timestamps on the bars. Check the actual seek thumb and the readout after tap, drag and release, including a narrow screen. No change to audio processing.
 
 - **0.23.63 / code 481 — Android beta, SOURCE_ONLY.** Keep the Compose BOM and slider update. Retain Kotlin Compose plugin 2.4.21 until the required CodeQL extractor supports 2.5.0. Never skip Kotlin analysis to land the update. Test video and waveform seeking, including touching the thumb without moving it.

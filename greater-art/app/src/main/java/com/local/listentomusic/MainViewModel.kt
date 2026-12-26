@@ -1358,8 +1358,8 @@ class MainViewModel internal constructor(
         val videoAspectRatio = videoDisplayAspectRatio(
             videoSize.width, videoSize.height, videoSize.pixelWidthHeightRatio,
         )
-        // Match the UI cadence so player callbacks do not emit redundant state.
-        val quantizedPosition = ((stack?.positionMs ?: player.currentPosition) / 500L) * 500L
+        val playing = stack?.playing ?: player.isPlaying
+        val position = (stack?.positionMs ?: player.currentPosition).coerceAtLeast(0L)
         val next = PlaybackUiState(
             connected = true,
             currentPath = path,
@@ -1371,8 +1371,9 @@ class MainViewModel internal constructor(
                 ?: player.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
                 ?: path?.let { com.local.listentomusic.model.mediaLeaf(it) }
                 ?: "Nothing playing",
-            isPlaying = stack?.playing ?: player.isPlaying,
-            positionMs = quantizedPosition.coerceAtLeast(0L),
+            isPlaying = playing,
+            // Throttle moving clocks only. Rounding paused seeks shifts the thumb on release.
+            positionMs = if (playing) position / 500L * 500L else position,
             durationMs = stack?.durationMs ?: duration,
             speed = player.playbackParameters.speed,
             repeatMode = if (stack == null) player.repeatMode

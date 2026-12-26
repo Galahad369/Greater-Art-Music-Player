@@ -16,7 +16,9 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.64 (code 482)**
+Current source: **0.23.66 (code 484)**
+Allowed consumed transition: **0.23.64 (code 482) -> 0.23.66 (code 484)**
+A separate private test build consumed 0.23.65 (code 483). Reserve its identity only.
 Allowed consumed transition: **0.23.52 (code 470) -> 0.23.58 (code 476)**
 Parallel builds consumed 0.23.53 through 0.23.57 (codes 471–475). Reserve these version identities only.
 
@@ -594,3 +596,4 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.62 (code 480): Update the Compose plugin and BOM, use the 37.1 compile platform and keep both custom timelines in sync with playback. SOURCE_ONLY.
 - 0.23.63 (code 481): Keep the Compose BOM update with the existing Kotlin plugin for CodeQL compatibility. Ignore seek completion when the user has not changed the timeline position. SOURCE_ONLY.
 - 0.23.64 (code 482): Place the audio time labels, waveform hint and markers below the seek bar instead of on top of it. SOURCE_ONLY.
+- 0.23.66 (code 484): Show the exact paused seek position and keep the existing 500 ms playback update rate. SOURCE_ONLY.
