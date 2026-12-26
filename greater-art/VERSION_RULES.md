@@ -604,6 +604,13 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.41 (code 459): Update Gradle and CI pins from #260/#261, and test fullscreen and real dock recovery from #247 on an isolated API 36 emulator. No player changes. SOURCE_ONLY.
 - 0.23.42 (code 460): Reconcile the public beta with the full Now Playing queue. Restore channel placement by track when starting or returning to a saved mix. Keep experimental live output off by default. SOURCE_ONLY.
 - 0.23.43 (code 461): Keep the exact Stack occurrence after queue edits. Check small short-track speed estimates against every native attack before revising the rate. SOURCE_ONLY.
+- 0.23.44 (code 462): Reserved by a separate beta build. Identity only; no app changes or APK imported.
+- 0.23.45 (code 463): Reserved by a separate beta build. Identity only; no app changes or APK imported.
+- 0.23.46 (code 464): Reserved by a separate beta build. Identity only; no app changes or APK imported.
+- 0.23.47 (code 465): Reserved by a separate beta build. Identity only; no app changes or APK imported.
+- 0.23.48 (code 466): Reserved by a separate beta build. Identity only; no app changes or APK imported.
+- 0.23.49 (code 467): Reserved by a separate beta build. Identity only; no app changes or APK imported.
+- 0.23.50 (code 468): Reserved by a separate beta build. Identity only; no app changes or APK imported.
 - 0.23.51 (code 469): Keep the wallpaper crop during Library pulls, wait for a first video frame and remove competing list stretch in Library and Alignment Review. SOURCE_ONLY.
 - 0.23.52 (code 470): Cover cold video startup with the current item's cached artwork, or the themed wallpaper when no artwork exists. SOURCE_ONLY.
 - 0.23.53 (code 471): Preserve the Library pull and Alignment Review fixes. Restore folded queue entries after edits and cross-check long-song Sound timing against six native attacks. Shared output remains opt-in. SOURCE_ONLY.
