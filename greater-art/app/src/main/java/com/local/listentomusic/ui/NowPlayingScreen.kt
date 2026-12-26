@@ -1594,7 +1594,7 @@ private fun AudioPlayer(
                 onLocateCurrent = onLocateCurrent,
             )
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().playerControlSemantics()) {
+                Column(Modifier.fillMaxWidth().playerControlSemantics()) {
                     WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork)
                 }
                 PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,
