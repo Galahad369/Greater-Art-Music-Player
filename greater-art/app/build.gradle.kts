@@ -5,14 +5,16 @@ plugins {
 
 android {
     namespace = "com.local.listentomusic"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.local.listentomusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 479
-        versionName = "0.23.61"
+        versionCode = 484
+        versionName = "0.23.66"
         buildConfigField("boolean", "FOLDER_ONLY", "false")
         buildConfigField("boolean", "STACK_PCM_PROTOTYPE", (providers.gradleProperty("stackPcmPrototype").orNull == "true").toString())
         buildConfigField("boolean", "STACK_PCM_PARALLEL", (providers.gradleProperty("stackPcmParallel").orNull == "true").toString())
@@ -92,7 +94,7 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 

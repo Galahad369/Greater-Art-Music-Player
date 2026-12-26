@@ -41,7 +41,8 @@ class AudioNowPlayingTest {
     private var seekCalls = 0
 
     private fun show(size: DpSize = DpSize(384.dp, 760.dp), disc: Boolean = false,
-        initialFullscreen: Boolean = false, rows: List<MediaFile> = listOf(file), editable: Boolean = false) {
+        initialFullscreen: Boolean = false, rows: List<MediaFile> = listOf(file), editable: Boolean = false,
+        waveform: FloatArray? = null) {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) {
                 MaterialTheme {
@@ -67,7 +68,7 @@ class AudioNowPlayingTest {
                         onTogglePlay = { playCalls++ },
                         onPrevious = {}, onNext = {}, onSeek = { seekCalls++ }, onSpeed = {}, onRepeat = {},
                         onSleepTimer = {}, sleepTimer = SleepTimerState(), onSeekBy = {},
-                        onPlayQueueItem = { queueCalls.add(it) }, onLoadThumbnail = { null }, onLoadWaveform = { null },
+                        onPlayQueueItem = { queueCalls.add(it) }, onLoadThumbnail = { null }, onLoadWaveform = { waveform },
                         onMoveQueueItem = { _, _ -> editCalls++ }, onRemoveQueueItem = { editCalls++ },
                         onBeginTemporaryDoubleSpeed = { false }, onEndTemporaryDoubleSpeed = {},
                         onLockTemporaryDoubleSpeed = { false }, isFavourite = false,
@@ -182,6 +183,18 @@ class AudioNowPlayingTest {
         val time = compose.onNodeWithText("0:00").fetchSemanticsNode().boundsInRoot
         assertTrue("Waveform hint stays below the slider", hint.top >= slider.bottom)
         assertTrue("Time stays below the hint", time.top >= hint.bottom)
+    }
+
+    @Test fun populatedWaveformKeepsBothTimesBelowTheSlider() {
+        show(waveform = FloatArray(60) { 1f })
+        compose.onNodeWithText("Waveform is being prepared; seeking is ready").assertDoesNotExist()
+        compose.onNodeWithText("Waveform unavailable; seeking still works").assertDoesNotExist()
+        val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (label in listOf("0:00", "3:00")) {
+            val time = compose.onNodeWithText(label).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("$label overlaps the waveform: $time vs $slider", time.top >= slider.bottom)
+        }
     }
 
     @Test fun lockedTouchShowsReminderButDoesNotActivatePlaybackAndNoticeExpires() {

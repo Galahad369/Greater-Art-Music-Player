@@ -25,6 +25,26 @@ class AndroidGateTests(unittest.TestCase):
         self.out = self.root / "evidence"
         self.revision = {"version": "1.22.15", "code": 336, "committed": True, "commit": "fixture", "sha256": "fixture"}
 
+    def test_compile_platform_requires_the_requested_minor(self):
+        project = self.repo / "greater-art"
+        (project / "app").mkdir(parents=True)
+        (project / "gradle").mkdir()
+        (project / "gradle/gradle-daemon-jvm.properties").write_text("toolchainVersion=21\n")
+        gradle = project / "app/build.gradle.kts"
+        args = argparse.Namespace(out=self.out, sdk=self.root / "sdk", java_home=self.root, keystore=None)
+        platforms = args.sdk / "platforms"
+        (platforms / "android-37.0").mkdir(parents=True)
+        (platforms / "android-37.0/android.jar").touch()
+        with patch.object(gate, "PROJECT", project):
+            gradle.write_text("compileSdk = 37\n")
+            self.assertEqual(gate.preflight(args)[1], args.sdk)
+            gradle.write_text("compileSdk {\n    version = release(37) { minorApiLevel = 1 }\n}\n")
+            self.assertIsNone(gate.preflight(args)[1])
+            self.assertIn("Android API 37.1 unavailable; provide --sdk", gate.preflight(args)[3])
+            (platforms / "android-37.1").mkdir()
+            (platforms / "android-37.1/android.jar").touch()
+            self.assertEqual(gate.preflight(args)[1], args.sdk)
+
     def test_assembly_runs_when_signing_key_is_missing(self):
         def assemble(argv, *, cwd, env, log, timeout):
             self.assertIn(":app:assembleRelease", argv)

@@ -124,6 +124,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -1400,7 +1401,10 @@ private fun VideoPlayerStage(
                     CompactSlider(
                         value = position.coerceIn(0f, maximum),
                         onValueChange = { seeking = true; seekPosition = it },
-                        onValueChangeFinished = { onSeek(seekPosition.toLong()); seeking = false },
+                        onValueChangeFinished = {
+                            if (seeking && hasDuration) onSeek(seekPosition.toLong())
+                            seeking = false
+                        },
                         valueRange = 0f..maximum,
                         enabled = hasDuration,
                         activeColor = com.local.listentomusic.ui.theme.videoOverlayAccent(MaterialTheme.colorScheme.secondary),
@@ -1590,7 +1594,7 @@ private fun AudioPlayer(
                 onLocateCurrent = onLocateCurrent,
             )
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.fillMaxWidth().playerControlSemantics()) {
+                Column(Modifier.fillMaxWidth().playerControlSemantics()) {
                     WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork)
                 }
                 PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,
@@ -2170,7 +2174,10 @@ private fun Timeline(playback: PlaybackUiState, onSeek: (Long) -> Unit) {
             val markers = if (playback.showAbRepeat && range.path == playback.currentPath) listOfNotNull(range.start, range.end) else emptyList()
             seekPosition = snapPracticePosition(it.toLong(), playback.durationMs, markers).toFloat()
         },
-        onValueChangeFinished = { onSeek(seekPosition.toLong()); seeking = false },
+        onValueChangeFinished = {
+            if (seeking && hasDuration) onSeek(seekPosition.toLong())
+            seeking = false
+        },
         valueRange = 0f..maximum,
         enabled = hasDuration,
         activeColor = MaterialTheme.colorScheme.secondary,
@@ -2216,8 +2223,10 @@ private fun WaveformTimeline(
         }
     }
 
+    val sliderState = remember(playback.currentPath) { SliderState(fraction) }
+    sliderState.value = fraction
     Slider(
-            value = fraction,
+            state = sliderState,
             onValueChange = {
                 seeking = true
                 val range = com.local.listentomusic.playback.PracticeLoop.state.value
@@ -2226,12 +2235,11 @@ private fun WaveformTimeline(
                 seekFraction = if (hasDuration) position.toFloat() / playback.durationMs else 0f
             },
             onValueChangeFinished = {
-                if (hasDuration) {
+                if (seeking && hasDuration) {
                     onSeek((playback.durationMs.toDouble() * seekFraction).toLong())
                 }
                 seeking = false
             },
-            valueRange = 0f..1f,
             enabled = hasDuration,
             modifier = Modifier.fillMaxWidth().height(56.dp),
             thumb = {
@@ -2302,11 +2310,12 @@ internal fun CompactSlider(
         animationSpec = androidx.compose.animation.core.tween(100),
         label = "sliderFill",
     )
+    val sliderState = remember(valueRange) { SliderState(value, trackRange = valueRange) }
+    sliderState.value = value
     Slider(
-        value = value,
+        state = sliderState,
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
-        valueRange = valueRange,
         enabled = enabled,
         interactionSource = interactions,
         modifier = modifier.fillMaxWidth().height(48.dp).inspectElement("PLAYBACK_TIMELINE", "Drag to seek playback"),

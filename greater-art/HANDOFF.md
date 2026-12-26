@@ -10,6 +10,14 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.66 / code 484 — Android beta, SOURCE_ONLY.** Use the exact paused position for audio and video. Rounding a paused seek down to a half-second moved the thumb after release. Keep the existing 500 ms buckets while playing. Compare the visible thumb with the paused media session at a non-round time. The separate 0.23.65 test is not included.
+
+- **0.23.64 / code 482 — Android beta, SOURCE_ONLY.** Keep the audio waveform, practice markers and time labels in separate rows. The previous overlay placed both timestamps on the bars. Check the actual seek thumb and the readout after tap, drag and release, including a narrow screen. No change to audio processing.
+
+- **0.23.63 / code 481 — Android beta, SOURCE_ONLY.** Keep the Compose BOM and slider update. Retain Kotlin Compose plugin 2.4.21 until the required CodeQL extractor supports 2.5.0. Never skip Kotlin analysis to land the update. Test video and waveform seeking, including touching the thumb without moving it.
+
+- **0.23.62 / code 480 — Android beta, SOURCE_ONLY.** Carry the Kotlin Compose plugin 2.5.0 and Compose BOM 2026.12.00 from #277. The build requires the Android 37.1 platform; target 37 and minimum 26 are unchanged. Waveform and compact seek bars use the current player position except during user scrubbing. Check tap, drag, release and ongoing progress on the actual candidate. Does not include the separate audio draft.
+
 - **0.23.61 / code 479 — Android beta, SOURCE_ONLY.** Keep the current Library row tied to the same document after a folder change. Limit file actions to eligible rows. Undo restores just the original saved Stack record, keeping newer edits to other presets. Check the folder-only APK separately from ordinary Android CI, including an in-place upgrade and cold restart. No change to playback clocks or alignment.
 - **0.23.60 / code 478 — Android beta, SOURCE_ONLY.** Folder-only Play build and scoped storage continuity (#148). Match exact document identities and keep missing entries, original queue positions and Stack settings. The sideload variant retains optional Downloads access. Check in-place upgrades on a disposable device before recommending migration. This does not enable private playback features or publish an APK.
 - **0.23.59 / code 477 — Android beta, SOURCE_ONLY.** Split the AGP 9.5.3 and AndroidX Core 1.20.0 patches from #273. Keep the existing Kotlin plugin, Compose BOM, SDK and playback timeline. Check launcher cold start, folder selection, timeline seeking and Play/Pause on the exact candidate. This does not include other beta branches.
