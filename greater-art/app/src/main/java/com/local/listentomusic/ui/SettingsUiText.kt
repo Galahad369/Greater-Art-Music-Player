@@ -15,7 +15,58 @@ internal fun settingsUiText(language: AppLanguage, english: String): String? {
     return settingsTranslations[english]?.get(index)
 }
 
+internal fun settingsSongCount(language: AppLanguage, count: Int): String = when {
+    language == AppLanguage.ENGLISH && count == 1 -> "1 song"
+    language == AppLanguage.FRENCH && count in 0..1 -> "$count titre"
+    else -> uiText(language, "$count songs", "$count 首歌曲")
+}
+
 private val settingsTranslations = mapOf(
+    "Create playlist · Library row size" to listOf("建立播放清單 · 音樂庫列大小", "建立歌單 · 行高", "プレイリスト作成・行サイズ", "Liste erstellen · Zeilenhöhe", "Créer une liste · Taille des lignes"),
+    "No folder selected" to listOf("尚未選擇資料夾", "未揀資料夾", "フォルダが選択されていません", "Kein Ordner ausgewählt", "Aucun dossier sélectionné"),
+    "Preview" to listOf("預覽", "預覽", "プレビュー", "Vorschau", "Aperçu"),
+    "Revoke" to listOf("撤銷存取權", "取消存取權", "アクセス権を解除", "Zugriff entziehen", "Révoquer l’accès"),
+    "Excluded subfolders" to listOf("排除的子資料夾", "唔掃描嘅子資料夾", "除外するサブフォルダ", "Ausgeschlossene Unterordner", "Sous-dossiers exclus"),
+    "Rescan selected folder" to listOf("重新掃描所選資料夾", "重新掃描揀咗嘅資料夾", "選択したフォルダを再スキャン", "Gewählten Ordner erneut scannen", "Réanalyser le dossier sélectionné"),
+    "Grant access to one media folder to use it as your playable Library without All Files Access." to listOf(
+        "只需授權存取一個媒體資料夾，即可用作音樂庫，毋須授予所有檔案存取權。",
+        "只要畀 App 存取一個媒體資料夾，就可以用佢做歌庫，唔使開放所有檔案。",
+        "フォルダを1つ選ぶと、その中の曲や動画を再生できます。すべてのファイルへのアクセスは不要です。",
+        "Gib einen Medienordner für die Bibliothek frei. Zugriff auf alle Dateien ist nicht nötig.",
+        "Choisissez un dossier pour la bibliothèque. Il n’est pas nécessaire d’autoriser l’accès à tous les fichiers.",
+    ),
+    "Revoking access disconnects the folder without deleting files. Choose a folder to listen again." to listOf(
+        "撤銷存取權會中斷連結，不會刪除檔案。重新選擇資料夾即可繼續播放。",
+        "取消存取權唔會刪除檔案。再揀一個資料夾就可以繼續播。",
+        "アクセス権を解除してもファイルは削除されません。再生するには、もう一度フォルダを選んでください。",
+        "Beim Entziehen des Zugriffs bleiben die Dateien erhalten. Wähle zum Abspielen erneut einen Ordner.",
+        "Révoquer l’accès ne supprime aucun fichier. Choisissez à nouveau un dossier pour reprendre la lecture.",
+    ),
+    "Library uses the selected folder. Clear it to return to Download. To delete an original, select that file again and confirm. Some providers do not support deletion." to listOf(
+        "音樂庫會使用所選資料夾。撤銷存取權後會返回 Download。要刪除原始檔案，請重新選取該檔案並確認。部分提供者不支援刪除。",
+        "歌庫會用你揀嘅資料夾。取消存取權就會用返 Download。要刪除原檔，請再揀嗰個檔案同確認。部分供應商唔支援刪除。",
+        "ライブラリは選択したフォルダを使います。アクセス権を解除すると Download に戻ります。元のファイルを削除するには、再度ファイルを選んで確定してください。削除に対応しないサービスもあります。",
+        "Die Bibliothek nutzt den gewählten Ordner. Ohne Freigabe nutzt sie wieder Download. Zum Löschen einer Originaldatei wähle sie erneut aus und bestätige. Manche Anbieter erlauben das Löschen nicht.",
+        "La bibliothèque utilise le dossier choisi. Révoquez l’accès pour revenir à Download. Pour supprimer un original, sélectionnez-le à nouveau et confirmez. Certains services ne permettent pas la suppression.",
+    ),
+    "Loop 1" to listOf("單曲循環", "單曲循環", "1曲リピート", "Titel wiederholen", "Répéter le titre"),
+    "Loop all" to listOf("全部循環", "全部循環", "全曲リピート", "Alle wiederholen", "Tout répéter"),
+    "On" to listOf("開啟", "開啟", "オン", "Ein", "Activé"),
+    "Floating playback mode" to listOf("浮動播放模式", "浮動播放模式", "フローティング再生", "Schwebende Wiedergabe", "Mode de lecture flottante"),
+    "The Now Playing mode icon cycles through three choices. Background only never shows an external floating window." to listOf(
+        "點按「正在播放」的模式圖示可切換三種模式。「僅背景播放」不會在其他應用程式上方顯示浮動視窗。",
+        "撳「正在播放」嘅模式圖示可以轉換三種模式。淨係喺背景播放就唔會彈出浮動視窗。",
+        "再生画面のモードアイコンで3つのモードを切り替えます。バックグラウンド再生のみの場合は、アプリの外にウィンドウを表示しません。",
+        "Das Modussymbol im Player wechselt zwischen drei Optionen. Bei reiner Hintergrundwiedergabe erscheint kein Fenster über anderen Apps.",
+        "L’icône du lecteur permet de choisir entre trois modes. En mode arrière-plan uniquement, aucune fenêtre ne s’affiche hors de l’application.",
+    ),
+    "The playing video fills the background. Fit tiles Stack videos; this needs more device decoder/GPU capacity. Crop is the default. Hidden previews stop; audio keeps playing." to listOf(
+        "以播放中的影片作為背景，預設為裁切。「完整顯示」會並排顯示疊播影片，需較多解碼及圖像處理資源。隱藏預覽時會停止顯示，音訊繼續播放。",
+        "用播緊嘅影片做背景，預設會裁切。「完整顯示」會並排顯示疊播影片，需要更多解碼同圖像處理資源。收埋預覽後聲音會繼續播。",
+        "再生中の動画を背景にします。標準は切り抜きです。フィットではスタックの動画を並べるため、デコードと描画の負荷が増えます。非表示のプレビューは停止し、音声は続きます。",
+        "Das Video läuft im Hintergrund, standardmäßig zugeschnitten. „Einpassen“ zeigt Stack-Videos nebeneinander und beansprucht Decoder und GPU stärker. Ausgeblendete Vorschauen stoppen, der Ton läuft weiter.",
+        "La vidéo en cours sert de fond, recadré par défaut. Le mode Ajuster affiche les vidéos de la pile en mosaïque et sollicite davantage le décodeur et le processeur graphique. Les aperçus masqués s’arrêtent, mais le son continue.",
+    ),
     "Black OLED" to listOf("OLED 純黑", "OLED 純黑", "OLED ブラック", "OLED-Schwarz", "Noir OLED"),
     "Follow video colors" to listOf("跟隨影片色彩", "跟影片配色", "動画の色に合わせる", "Videofarben folgen", "Suivre les couleurs de la vidéo"),
     "OLED keeps the base black. Video colors adapt controls to the current media; audio uses cover art." to listOf("OLED 保持純黑底色。影片配色讓控制按鈕跟隨目前媒體；音訊使用封面色彩。", "OLED 用純黑底。影片配色會跟目前媒體改按鈕顏色；音訊用封面色。", "OLEDは黒い背景を保持。動画色は現在のメディアに操作色を合わせ、音声ではカバー画像を使います。", "OLED hält den Hintergrund schwarz. Videofarben passen die Bedienelemente an das aktuelle Medium an; Audio nutzt das Cover.", "OLED conserve le fond noir. Les commandes suivent les couleurs du média ; l’audio utilise la pochette."),

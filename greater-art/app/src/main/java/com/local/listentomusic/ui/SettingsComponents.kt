@@ -75,8 +75,7 @@ internal fun SettingsCategoryRow(section: SettingsSection, preferences: UserPref
             AppBackgroundMode.ADAPTIVE_DYNAMIC -> adaptiveLabel(language)
         }
         SettingsSection.PLAYBACK -> "${speedLabel(playback.speed)} · ${floatingModeLabel(language, preferences.floatingWindowMode)}"
-        SettingsSection.LIBRARY -> uiText(language, "Create playlist", "建立播放清單") + " · " +
-            uiText(language, "Library row size", "音樂庫列大小")
+        SettingsSection.LIBRARY -> uiText(language, "Create playlist · Library row size", "建立播放清單 · 音樂庫列大小")
         SettingsSection.FOLDERS -> if (preferences.scopedMediaTreeUri == null)
             uiText(language, "No folder selected", "尚未選擇資料夾") else scopedSelectedFolderText(language)
         SettingsSection.DATA -> uiText(language, "Offline by design", "離線設計")
@@ -157,7 +156,7 @@ internal fun SettingsPlaylistRow(playlist: LocalPlaylist, language: AppLanguage,
             headlineContent = { Text(playlist.name, fontWeight = FontWeight.SemiBold,
                 maxLines = 2, overflow = TextOverflow.Ellipsis) },
             supportingContent = {
-                val count = uiText(language, "${playlist.paths.size} songs", "${playlist.paths.size} 首歌曲")
+                val count = settingsSongCount(language, playlist.paths.size)
                 Text(if (playlist.stackKeyword.isBlank()) count
                     else "$count · ${uiText(language, "Stack", "疊播")}: ${playlist.stackKeyword}",
                     maxLines = 2, overflow = TextOverflow.Ellipsis)

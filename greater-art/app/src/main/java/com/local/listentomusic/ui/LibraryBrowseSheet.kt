@@ -4,81 +4,77 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.local.listentomusic.data.AppLanguage
-import com.local.listentomusic.model.*
-
-private enum class BrowseBy { ARTIST, ALBUM, FOLDER }
+import com.local.listentomusic.model.BrowseAlbum
+import com.local.listentomusic.model.MediaFile
+import com.local.listentomusic.model.albumTrackOrder
+import com.local.listentomusic.model.browseAlbum
+import com.local.listentomusic.ui.components.GaIconAction
+import com.local.listentomusic.ui.theme.GaSpacing
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibraryBrowseSheet(files: List<MediaFile>, language: AppLanguage, onReadTags: (Boolean) -> Unit,
-    onPlay: (MediaFile, List<MediaFile>) -> Unit, onDismiss: () -> Unit) {
-    var mode by rememberSaveable { mutableStateOf<BrowseBy?>(null) }
-    var artist by rememberSaveable { mutableStateOf<String?>(null) }
-    var album by rememberSaveable { mutableStateOf<String?>(null) }
-    var albumArtist by rememberSaveable { mutableStateOf<String?>(null) }
-    var folder by rememberSaveable { mutableStateOf<String?>(null) }
-    val selectedMode = mode
-    val artistLabel = uiText(language, "Artists", "演出者")
-    val albumLabel = uiText(language, "Albums", "專輯")
-    val folderLabel = uiText(language, "Folders", "資料夾")
+internal fun LibraryBrowseSheet(
+    files: List<MediaFile>,
+    language: AppLanguage,
+    onReadTags: (Boolean) -> Unit,
+    onPlay: (MediaFile, List<MediaFile>) -> Unit,
+    onDismiss: () -> Unit,
+    byArtist: Boolean,
+) {
+    var artist by rememberSaveable(byArtist) { mutableStateOf<String?>(null) }
+    var album by rememberSaveable(byArtist) { mutableStateOf<String?>(null) }
+    var albumArtist by rememberSaveable(byArtist) { mutableStateOf<String?>(null) }
     val unknownArtist = uiText(language, "Unknown artist", "未知演出者")
     val unknownAlbum = uiText(language, "Unknown album", "未知專輯")
-    val rootFolder = uiText(language, "Library root", "音樂庫根目錄")
-    val unknownFolder = uiText(language, "Folder not reported", "未提供資料夾")
-    fun folderName(key: String) = if (key == UNREPORTED_BROWSE_FOLDER) unknownFolder else key.ifBlank { rootFolder }
     val chosenArtist = artist
     val chosenAlbum = album
-    val chosenFolder = folder
     val readTags by rememberUpdatedState(onReadTags)
-    val needsTags = selectedMode == BrowseBy.ARTIST || selectedMode == BrowseBy.ALBUM
-    DisposableEffect(needsTags) {
-        if (needsTags) readTags(true)
-        onDispose { if (needsTags) readTags(false) }
+    DisposableEffect(Unit) {
+        readTags(true)
+        onDispose { readTags(false) }
     }
     val artistFiles = remember(files, chosenArtist) {
         if (chosenArtist == null) files else files.filter { it.artist.trim() == chosenArtist }
     }
-    val pageTitle = chosenAlbum?.ifBlank { unknownAlbum } ?: chosenFolder?.let(::folderName)
-        ?: chosenArtist?.ifBlank { unknownArtist } ?: when (selectedMode) {
-            BrowseBy.ARTIST -> artistLabel; BrowseBy.ALBUM -> albumLabel; BrowseBy.FOLDER -> folderLabel
-            null -> uiText(language, "Browse by", "瀏覽方式")
-        }
+    val pageTitle = chosenAlbum?.ifBlank { unknownAlbum } ?: chosenArtist?.ifBlank { unknownArtist }
+        ?: if (byArtist) uiText(language, "Artists", "演出者") else uiText(language, "Albums", "專輯")
     fun back() {
-        when {
-            album != null -> { album = null; albumArtist = null }
-            folder != null -> folder = null
-            artist != null -> artist = null
-            mode != null -> mode = null
-            else -> onDismiss()
-        }
+        if (album != null) {
+            album = null
+            albumArtist = null
+        } else artist = null
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            if (selectedMode != null) TextButton(onClick = ::back) { Text(uiText(language, "Back", "返回")) }
-            Text(pageTitle, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
+        Row(Modifier.fillMaxWidth().padding(horizontal = GaSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+            if (chosenArtist != null || chosenAlbum != null) {
+                GaIconAction(Icons.AutoMirrored.Rounded.ArrowBack, uiText(language, "Back", "返回"), ::back)
+            }
+            Text(pageTitle, Modifier.weight(1f).padding(horizontal = GaSpacing.sm).semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            TextButton(onClick = onDismiss) { Text(uiText(language, "Close", "關閉")) }
+            GaIconAction(Icons.Rounded.Close, uiText(language, "Close", "關閉"), onDismiss)
         }
-        key(selectedMode, chosenArtist, chosenAlbum, albumArtist, chosenFolder) {
+        key(byArtist, chosenArtist, chosenAlbum, albumArtist) {
             when {
-                selectedMode == null -> {
-                    listOf(BrowseBy.ARTIST to artistLabel, BrowseBy.ALBUM to albumLabel, BrowseBy.FOLDER to folderLabel).forEach { (type, label) ->
-                        ListItem(headlineContent = { Text(label) }, modifier = Modifier.clickable { mode = type })
+                chosenAlbum != null -> {
+                    val tracks = remember(artistFiles, chosenAlbum, albumArtist) {
+                        val selected = BrowseAlbum(chosenAlbum, albumArtist.orEmpty())
+                        albumTrackOrder(artistFiles.filter { it.browseAlbum() == selected })
                     }
-                }
-                chosenAlbum != null || chosenFolder != null -> {
-                    val tracks = remember(artistFiles, chosenAlbum, albumArtist, chosenFolder) {
-                        if (chosenFolder != null) files.filter { it.browseFolder() == chosenFolder }
-                        else albumTrackOrder(artistFiles.filter { it.browseAlbum() == BrowseAlbum(chosenAlbum.orEmpty(), albumArtist.orEmpty()) })
-                    }
-                    if (tracks.isEmpty()) Text(uiText(language, "No matches", "沒有相符項目"), Modifier.padding(16.dp))
+                    if (tracks.isEmpty()) Text(uiText(language, "No matches", "沒有相符項目"), Modifier.padding(GaSpacing.lg))
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
                         items(tracks, key = { it.id }) { file ->
                             ListItem(headlineContent = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -87,7 +83,8 @@ internal fun LibraryBrowseSheet(files: List<MediaFile>, language: AppLanguage, o
                         }
                     }
                 }
-                selectedMode == BrowseBy.ALBUM || chosenArtist != null -> {
+                artistFiles.isEmpty() -> Text(uiText(language, "No matches", "沒有相符項目"), Modifier.padding(GaSpacing.lg))
+                !byArtist || chosenArtist != null -> {
                     val albums = remember(artistFiles) { artistFiles.groupingBy { it.browseAlbum() }.eachCount().entries
                         .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { x: Map.Entry<BrowseAlbum, Int> -> x.key.title }
                             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.key.artist }) }
@@ -100,14 +97,13 @@ internal fun LibraryBrowseSheet(files: List<MediaFile>, language: AppLanguage, o
                     }
                 }
                 else -> {
-                    val artists = selectedMode == BrowseBy.ARTIST
-                    val groups = remember(files, artists) { files.groupingBy { if (artists) it.artist.trim() else it.browseFolder() }
+                    val groups = remember(files) { files.groupingBy { it.artist.trim() }
                         .eachCount().toSortedMap(compareBy<String> { it.lowercase(java.util.Locale.ROOT) }.thenBy { it }).entries.toList() }
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp)) {
                         items(groups) { (name, count) ->
-                            ListItem(headlineContent = { Text(if (artists) name.ifBlank { unknownArtist } else folderName(name)) },
+                            ListItem(headlineContent = { Text(name.ifBlank { unknownArtist }) },
                                 trailingContent = { Text(count.toString()) },
-                                modifier = Modifier.clickable { if (artists) artist = name else folder = name })
+                                modifier = Modifier.clickable { artist = name })
                         }
                     }
                 }

@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -81,7 +82,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.produceState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.animateColorAsState
@@ -105,6 +105,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,6 +114,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import com.local.listentomusic.LibraryStatus
 import com.local.listentomusic.LibraryUiState
@@ -135,6 +137,7 @@ import com.local.listentomusic.ui.theme.GaRadius
 import com.local.listentomusic.ui.theme.GaSpacing
 import com.local.listentomusic.ui.theme.gaChromeColor
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
@@ -194,8 +197,12 @@ fun LibraryScreen(
     val completeList = rememberLazyListState()
     var preview by previewState
     val context = LocalContext.current
-    val roots by produceState<List<StorageVolumeRoot>>(emptyList(), preferences.scopedMediaTreeUri) {
-        value = withContext(Dispatchers.IO) { storageVolumeRoots(context) }
+    // Only aliases need a volume lookup. Normal indexed identities already match by ID.
+    val needsRoots = remember(currentPath, fullLibrary) {
+        currentPath != null && fullLibrary.isNotEmpty() && fullLibrary.none { it.path == currentPath }
+    }
+    val roots by produceState<List<StorageVolumeRoot>>(emptyList(), needsRoots, preferences.scopedMediaTreeUri) {
+        value = if (needsRoots) withContext(Dispatchers.IO) { storageVolumeRoots(context) } else emptyList()
     }
     val visiblePath = remember(currentPath, fullLibrary, roots) { libraryCurrentPath(currentPath, fullLibrary, roots) }
     var locatePrompt by remember(currentPath) { mutableStateOf(false) }
@@ -227,7 +234,12 @@ fun LibraryScreen(
             dismissButton = { TextButton(onClick = { locatePrompt = false }) { Text(uiText(language, "Close", "關閉")) } },
         )
     }
-    var browseOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var browseOpen by androidx.compose.runtime.saveable.rememberSaveable(preferences.scopedMediaTreeUri) {
+        mutableStateOf(false)
+    }
+    LaunchedEffect(state.status) {
+        if (state.status != LibraryStatus.READY && state.status != LibraryStatus.SCANNING) browseOpen = false
+    }
     var resumeChoice by remember(state.query, preferences.activePlaylistId) {
         mutableStateOf<Triple<MediaFile, List<MediaFile>?, Long>?>(null)
     }
@@ -242,13 +254,15 @@ fun LibraryScreen(
     val activePlaylist = preferences.playlists.firstOrNull { it.id == preferences.activePlaylistId }
     val favouritesActive = preferences.activePlaylistId == com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID
     var playlistMenuOpen by remember { mutableStateOf(false) }
-    var createPlaylistOpen by remember { mutableStateOf(false) }
-    var createSeedPath by remember { mutableStateOf<String?>(null) }
-    var playlistName by remember { mutableStateOf("") }
-    var seedKeyword by remember { mutableStateOf("") }
-    var songListFile by remember { mutableStateOf<MediaFile?>(null) }
+    val tree = preferences.scopedMediaTreeUri
+    val listId = preferences.activePlaylistId
+    var createPlaylistOpen by remember(tree, listId, preview) { mutableStateOf(false) }
+    var seedFile by remember(tree, listId, preview) { mutableStateOf<MediaFile?>(null) }
+    var playlistName by remember(tree, listId, preview) { mutableStateOf("") }
+    var seedKeyword by remember(tree, listId, preview) { mutableStateOf("") }
+    var songListFile by remember(tree, listId, preview) { mutableStateOf<MediaFile?>(null) }
     var openRowActionsPath by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
-    var deleteCandidate by remember { mutableStateOf<MediaFile?>(null) }
+    var deleteCandidate by remember(tree, listId, preview) { mutableStateOf<MediaFile?>(null) }
     var deleteStep by remember { mutableStateOf(0) }
     var deletePlaylistCandidate by remember { mutableStateOf<com.local.listentomusic.data.LocalPlaylist?>(null) }
     var deleteError by remember { mutableStateOf<String?>(null) }
@@ -267,13 +281,17 @@ fun LibraryScreen(
     var selectionNameDialog by remember(state.query, preferences.activePlaylistId, selectionResultKey) { mutableStateOf(false) }
     var selectionName by remember { mutableStateOf("") }
     var shareSelectedConfirm by remember(state.query, preferences.activePlaylistId, selectionResultKey) { mutableStateOf(false) }
+    val canReorder = !preview && !favouritesActive && selected.isEmpty() && rows.size > 1 &&
+        activePlaylist?.rule == null && activePlaylist?.stackKeyword.isNullOrBlank() &&
+        state.query.isBlank() && (activePlaylist != null || state.sortMode == SortMode.CUSTOM)
     Scaffold(
         modifier = Modifier.padding(contentPadding).inspectElement("LIBRARY_SCREEN", "Scrollable local media library"),
         containerColor = Color.Transparent,
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             if (showTopBar) LibraryTopBar(appName, state, preferences, playHistory,
-                onRefresh, onPlayHistoryEnabled, onClearPlayHistory, onSortChange, onOpenSettings, visibleCount = rows.size)
+                onRefresh, onPlayHistoryEnabled, onClearPlayHistory, onSortChange, onOpenSettings,
+                visibleCount = rows.size, fullLibrary = fullLibrary)
         },
     ) { innerPadding ->
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
@@ -377,7 +395,7 @@ fun LibraryScreen(
                         )
                         DropdownMenuItem(
                             text = { Text(uiText(language, "Create playlist", "建立播放清單")) },
-                            onClick = { playlistMenuOpen = false; createSeedPath = null; createPlaylistOpen = true },
+                            onClick = { playlistMenuOpen = false; seedFile = null; createPlaylistOpen = true },
                             leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) },
                         )
                         DropdownMenuItem(
@@ -439,16 +457,17 @@ fun LibraryScreen(
                     )
                 }
                 GaIconAction(Icons.Rounded.FolderOpen, uiText(language, "Browse by", "瀏覽方式"),
-                    { browseOpen = true }, enabled = state.files.isNotEmpty(),
-                    tint = MaterialTheme.colorScheme.primary)
+                    { focus.clearFocus(); browseOpen = true },
+                    enabled = state.status == LibraryStatus.READY && fullLibrary.isNotEmpty(),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.inspectElement("LIBRARY_BROWSE", "Browse the complete local collection"))
             }
-            if (!preview && activePlaylist != null) {
-                Text(
-                    uiText(language, "Hold + drag to reorder", "長按拖曳排序"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = GaSpacing.lg, end = GaSpacing.lg, bottom = GaSpacing.xs),
-                )
+            if (!preview && (activePlaylist != null || favouritesActive) && state.status == LibraryStatus.READY) {
+                val name = activePlaylist?.name ?: uiText(language, "Favorites", "我的最愛")
+                Text(if (canReorder) "$name  ·  " + uiText(language, "Hold + drag to reorder", "長按拖曳排序") else name,
+                    Modifier.padding(start = GaSpacing.lg, end = GaSpacing.lg, bottom = GaSpacing.xs),
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             val scopedFolderSelected = preferences.scopedMediaTreeUri != null
@@ -504,17 +523,22 @@ fun LibraryScreen(
                     onChooseScopedFolder,
                 )
                 LibraryStatus.READY -> if (rows.isEmpty()) {
-                    MessageState(
-                        if (state.query.isBlank()) uiText(language, "No media files yet", "尚未找到媒體檔案") else uiText(language, "No matches", "沒有相符項目"),
-                        if (state.query.isBlank()) {
-                            if (favouritesActive) uiText(language, "No favorites yet. Add them with the ⋮ button.", "尚未有我的最愛。使用 ⋮ 按鈕加入歌曲。")
-                            else if (activePlaylist != null) uiText(language, "This playlist is empty. Add songs with the ⋮ button.", "此播放清單是空的。使用 ⋮ 按鈕加入歌曲。")
-                            else if (scopedFolderSelected) uiText(language, "No supported media was found in your selected folder.", "所選資料夾內沒有支援的媒體。")
-                            else uiText(language, "No supported media was found under:\n${state.targetPath}", "在以下位置找不到支援的媒體：\n${state.targetPath}")
-                        } else uiText(language, "Try a different search.", "請嘗試其他搜尋字詞。"),
-                        uiText(language, "Scan again", "重新掃描"),
-                        onRefresh,
+                    val message = libraryEmptyState(
+                        language, query = if (preview) "" else state.query,
+                        playlist = activePlaylist.takeUnless { preview },
+                        favoriteCount = if (!preview && favouritesActive) preferences.favouritePaths.size else null,
+                        hasMedia = fullLibrary.isNotEmpty(), hasExclusions = preferences.excludedFolders.isNotEmpty(),
+                        downloadPath = state.targetPath.takeUnless { scopedFolderSelected },
                     )
+                    MessageState(message.title, message.body, message.button) {
+                        focus.clearFocus()
+                        when (message.action) {
+                            EmptyLibraryAction.CLEAR -> onQueryChange("")
+                            EmptyLibraryAction.BROWSE -> browseOpen = true
+                            EmptyLibraryAction.SETTINGS -> onOpenSettings()
+                            EmptyLibraryAction.RESCAN -> onRefresh()
+                        }
+                    }
                 } else {
                     LaunchedEffect(listState, locateRequest, rows) {
                         val path = locateRequest ?: return@LaunchedEffect
@@ -587,12 +611,11 @@ fun LibraryScreen(
                                 isCurrent = item.path == visiblePath,
                                 isPlaying = isPlaying && item.path == visiblePath,
                                 isSelected = !preview && item.path in selectedPaths,
+                                selectionMode = !preview && selected.isNotEmpty(),
                                 located = flash == item.path,
                                 index = index,
                                 itemCount = rows.size,
-                                dragEnabled = !preview && !favouritesActive && selected.isEmpty() && activePlaylist?.rule == null &&
-                                    activePlaylist?.stackKeyword.isNullOrBlank() && state.query.isBlank() &&
-                                    (activePlaylist != null || state.sortMode == SortMode.CUSTOM),
+                                dragEnabled = canReorder,
                                 onMove = { from, to ->
                                     val source = state.files.getOrNull(from)
                                     val target = state.files.getOrNull(to)
@@ -634,9 +657,25 @@ fun LibraryScreen(
         }
     }
 
-    if (browseOpen) LibraryBrowseSheet(state.files, language, onReadBrowseTags,
-        onPlay = { file, group -> browseOpen = false; chooseTrack(file, group) },
-        onDismiss = { browseOpen = false })
+    // The main query can have no results while Browse still shows a folder.
+    // A refresh of this same library must not unmount the browser and reset its queue.
+    if (browseOpen && (state.status == LibraryStatus.READY || state.status == LibraryStatus.SCANNING)) {
+        LibraryExplorer(fullLibrary, state.targetPath, preferences, playHistory, visiblePath, isPlaying,
+            onToggleFavourite, onLoadThumbnail, onPeekThumbnail, onThumbnailViewport, onReadBrowseTags,
+            onPlay = { file, group ->
+                if (!isPlaying || file.path != visiblePath) {
+                    browseOpen = false
+                    chooseTrack(file, group)
+                }
+            },
+            onStack = { group -> onStackTogether(group).also { if (it) browseOpen = false } },
+            onAdd = onAddSelected, onCreate = { name, paths ->
+                onCreateSelected(name, paths)
+                browseOpen = false
+            },
+            onShare = onShareSelectedFiles,
+            onDismiss = { browseOpen = false })
+    }
     resumeChoice?.let { (file, group, position) ->
         AlertDialog(onDismissRequest = { resumeChoice = null },
             title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -651,15 +690,7 @@ fun LibraryScreen(
         AlertDialog(
             onDismissRequest = { deletePlaylistCandidate = null },
             title = { Text(uiText(language, "Delete playlist?", "刪除播放清單？")) },
-            text = {
-                Text(
-                    uiText(
-                        language,
-                        "${playlist.name} will be removed. Media files stay untouched.",
-                        "將移除「${playlist.name}」，媒體檔案不會被刪除。",
-                    ),
-                )
-            },
+            text = { Text(playlistRemovalMessage(language, playlist.name)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -683,7 +714,7 @@ fun LibraryScreen(
         confirmButton = { TextButton(enabled = selectionName.isNotBlank(), onClick = { onCreateSelected(selectionName, selected); selected = emptyList(); selectionName = ""; selectionNameDialog = false }) { Text(uiText(language, "Create", "建立")) } },
         dismissButton = { TextButton(onClick = { selectionNameDialog = false }) { Text(uiText(language, "Cancel", "取消")) } })
     if (shareSelectedConfirm) {
-        val files = state.files.filter { it.path in selected }
+        val files = state.files.filter { it.path in selectedPaths }.distinctBy { it.sourcePath }
         val total = files.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         AlertDialog(
             onDismissRequest = { shareSelectedConfirm = false },
@@ -695,24 +726,42 @@ fun LibraryScreen(
             dismissButton = { TextButton(onClick = { shareSelectedConfirm = false }) { Text(uiText(language, "Cancel", "取消")) } },
         )
     }
-    if (createPlaylistOpen) CreatePlaylistDialog(
+    val currentSeed = remember(rows, seedFile) { rows.currentLibraryItem(seedFile) }
+    val currentMenu = remember(rows, songListFile) { rows.currentLibraryItem(songListFile) }
+    val currentDelete = remember(rows, deleteCandidate) { rows.currentLibraryItem(deleteCandidate) }
+    fun dismissCreation() {
+        createPlaylistOpen = false
+        playlistName = ""
+        seedKeyword = ""
+        seedFile = null
+    }
+    // A path can be reused by another file. Never transfer an open action to it.
+    androidx.compose.runtime.SideEffect {
+        if (seedFile != null && currentSeed == null) dismissCreation()
+        if (songListFile != null && currentMenu == null) songListFile = null
+        if (!deleting && deleteCandidate != null && currentDelete == null) {
+            deleteCandidate = null
+            deleteStep = 0
+        }
+    }
+    if (createPlaylistOpen && (seedFile == null || currentSeed != null)) CreatePlaylistDialog(
         language = language,
         name = playlistName,
         onName = { playlistName = it.take(60) },
-        seedPath = createSeedPath,
+        seedPath = currentSeed?.path,
         keyword = seedKeyword,
         onKeyword = { seedKeyword = it },
-        onDismiss = { createPlaylistOpen = false; playlistName = ""; seedKeyword = ""; createSeedPath = null },
+        onDismiss = ::dismissCreation,
         onCreate = {
-            onCreatePlaylistAndSeed(playlistName, createSeedPath, null)
-            createPlaylistOpen = false; playlistName = ""; seedKeyword = ""; createSeedPath = null
+            onCreatePlaylistAndSeed(playlistName, currentSeed?.path, null)
+            dismissCreation()
         },
         onCreateWithKeyword = {
-            onCreatePlaylistAndSeed(playlistName, createSeedPath, seedKeyword.ifBlank { null })
-            createPlaylistOpen = false; playlistName = ""; seedKeyword = ""; createSeedPath = null
+            onCreatePlaylistAndSeed(playlistName, currentSeed?.path, seedKeyword.ifBlank { null })
+            dismissCreation()
         },
     )
-    songListFile?.let { file ->
+    currentMenu?.let { file ->
         AlertDialog(
             onDismissRequest = { songListFile = null },
             title = { Text(uiText(language, "Song list", "歌曲清單")) },
@@ -746,7 +795,7 @@ fun LibraryScreen(
                             onClick = { onAddToPlaylist(playlist.id, file.path); songListFile = null },
                         ) { Text(if (added) "✓  ${playlist.name}" else playlist.name) }
                     }
-                    TextButton(onClick = { songListFile = null; createSeedPath = file.path; createPlaylistOpen = true }) {
+                    TextButton(onClick = { songListFile = null; seedFile = file; createPlaylistOpen = true }) {
                         Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null)
                         Text("  ${uiText(language, "Create playlist", "建立播放清單")}")
                     }
@@ -763,7 +812,7 @@ fun LibraryScreen(
             confirmButton = { TextButton(onClick = { songListFile = null }) { Text(uiText(language, "Done", "完成")) } },
         )
     }
-    deleteCandidate?.let { file ->
+    currentDelete?.let { file ->
         if (file.reference.source is com.local.listentomusic.model.MediaSource.ContentUri) {
             AlertDialog(onDismissRequest = { deleteCandidate = null },
                 title = { Text(uiText(language, "Choose the original file", "選取原始檔案")) },
@@ -893,6 +942,7 @@ internal fun MediaFileRow(
     moreDescription: String,
     onPeekThumbnail: (MediaFile) -> Bitmap? = { null },
     located: Boolean = false,
+    selectionMode: Boolean = isSelected,
 ) {
     var accumulatedDrag by remember(index, file.path) { mutableFloatStateOf(0f) }
     var thumbnail by remember(file.path, file.sourcePath, file.sizeBytes, file.modifiedMs, file.coverUri, showThumbnails) {
@@ -905,18 +955,11 @@ internal fun MediaFileRow(
             thumbnail = onLoadThumbnail(file)
         }
     }
-    val pressSource = remember { MutableInteractionSource() }
-    val pressed by pressSource.collectIsPressedAsState()
     val rowColor = animateColorAsState(
         if (isCurrent || isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.66f)
         else MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
         animationSpec = androidx.compose.animation.core.tween(190),
         label = "library-row-active",
-    )
-    val tapOffset by animateFloatAsState(
-        if (pressed) 2.5f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(120),
-        label = "library-row-press",
     )
     val dragModifier = if (dragEnabled) Modifier.pointerInput(index, itemCount) {
         val threshold = 54.dp.toPx()
@@ -945,20 +988,20 @@ internal fun MediaFileRow(
     val deleteActionSize = if (onDelete != null) 48.dp else 0.dp
     val actionWidth = addActionSize + deleteActionSize
     val actionWidthPx = with(density) { actionWidth.toPx() }
-    val rowShape = RoundedCornerShape(GaRadius.control)
-    val rowOutline = if (isCurrent || isSelected) {
-        MaterialTheme.colorScheme.secondary.copy(alpha = 0.46f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.16f)
+    val rowShape = RoundedCornerShape(GaSpacing.sm)
+    val outline = when {
+        located -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, rowShape)
+        isSelected -> Modifier.border(1.dp, MaterialTheme.colorScheme.secondary, rowShape)
+        else -> Modifier
     }
     val playbackState = if (isCurrent) {
         if (isPlaying) uiText(language, "Now playing", "正在播放") else uiText(language, "Paused", "已暫停")
     } else null
     Box(
         Modifier.fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .padding(horizontal = GaSpacing.sm)
             .clip(rowShape)
-            .border(if (located) 2.dp else 1.dp, if (located) MaterialTheme.colorScheme.primary else rowOutline, rowShape)
+            .then(outline)
             .inspectElement("LIBRARY_MEDIA_ROW", file.name),
     ) {
         // Keep the underlay through the closing animation, then remove its layout,
@@ -995,18 +1038,21 @@ internal fun MediaFileRow(
         }
         Row(
             Modifier.fillMaxWidth()
-                .graphicsLayer { translationX = tapOffset.dp.toPx() - actionWidthPx * revealProgress.value }
+                .graphicsLayer { translationX = -actionWidthPx * revealProgress.value }
                 .drawBehind { drawRect(rowColor.value) }
                 .clickable(
-                    interactionSource = pressSource,
+                    interactionSource = null,
                     indication = androidx.compose.material3.ripple(),
                     onClick = { if (actionsOpen) onToggleActions() else onPlay() },
                 )
                 .testTag("LIBRARY_MEDIA_FOREGROUND")
-                .semantics { playbackState?.let { stateDescription = it } }
+                .semantics {
+                    playbackState?.let { stateDescription = it }
+                    if (selectionMode) selected = isSelected
+                }
                 .then(if (!actionsOpen) dragModifier else Modifier)
                 .then(if (rowSize == LibraryRowSize.SMALL) Modifier.heightIn(min = com.local.listentomusic.model.CompactPlayerMetrics.HEIGHT_DP.dp) else Modifier)
-                .padding(horizontal = 14.dp, vertical = rowSize.verticalPadding),
+                .padding(start = 14.dp, end = GaSpacing.xs, top = rowSize.verticalPadding, bottom = rowSize.verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Compact ordinary artwork by 8dp, but reserve that space at the
@@ -1015,7 +1061,7 @@ internal fun MediaFileRow(
             if (showThumbnails) {
                 Box(Modifier.padding(end = 8.dp)) {
                     Box(Modifier.offset(x = if (isCurrent) 8.dp else 0.dp)) {
-                        MediaThumbnail(file, thumbnail, rowSize, miniSize, thumbnailBrush)
+                        MediaThumbnail(file, thumbnail, rowSize, miniSize, thumbnailBrush, dragEnabled)
                     }
                     if (isCurrent) {
                         LibraryCurrentIndicator(isPlaying,
@@ -1033,19 +1079,16 @@ internal fun MediaFileRow(
                             LibraryRowSize.MEDIUM -> MaterialTheme.typography.titleMedium
                             LibraryRowSize.LARGE -> MaterialTheme.typography.titleLarge
                         },
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("LIBRARY_MEDIA_TITLE"),
                     )
-                    if (showFileDetails) {
+                    val details = if (showFileDetails) remember(file) { mediaDetails(file) } else null
+                    if (details != null) {
                         Spacer(Modifier.height(if (rowSize == LibraryRowSize.SMALL) 2.dp else 4.dp))
                         Text(
-                            remember(file.name, file.sizeBytes, file.durationMs) { buildString {
-                                append(file.name.substringAfterLast('.', "media").uppercase())
-                                append("  •  ${formatBytes(file.sizeBytes)}")
-                                if (file.durationMs > 0) append("  •  ${formatDuration(file.durationMs)}")
-                            } },
+                            details,
                             style = if (rowSize == LibraryRowSize.LARGE) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1058,7 +1101,8 @@ internal fun MediaFileRow(
                         Modifier.align(Alignment.CenterStart).offset(x = -10.dp))
                 }
             }
-            if (dragEnabled) Icon(Icons.Rounded.DragHandle, "Reorder", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (dragEnabled) Icon(Icons.Rounded.DragHandle, uiText(language, "Hold + drag to reorder", "長按拖曳排序"),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
             IconButton(
                 onClick = onToggleActions,
                 modifier = Modifier.size(GaControl.touchTarget).inspectElement("MEDIA_MORE_BUTTON", "Actions for ${file.name}"),
@@ -1071,7 +1115,7 @@ internal fun MediaFileRow(
 
 /** A status mark, not another control. The enclosing row announces playback state. */
 @Composable
-private fun LibraryCurrentIndicator(isPlaying: Boolean, modifier: Modifier = Modifier) {
+internal fun LibraryCurrentIndicator(isPlaying: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.size(6.dp).testTag("LIBRARY_CURRENT_INDICATOR")) {
         Box(Modifier.fillMaxSize()
             .background(MaterialTheme.colorScheme.primary.copy(alpha = if (isPlaying) 1f else .45f), CircleShape)
@@ -1100,12 +1144,23 @@ internal fun libraryThumbnailSizeDp(
 }
 
 @Composable
-private fun MediaThumbnail(file: MediaFile, bitmap: Bitmap?, rowSize: LibraryRowSize, miniSize: LibraryRowSize, brush: Brush) {
-    val shape = androidx.compose.ui.graphics.RectangleShape
+private fun MediaThumbnail(file: MediaFile, bitmap: Bitmap?, rowSize: LibraryRowSize, miniSize: LibraryRowSize,
+    brush: Brush, dragEnabled: Boolean) {
+    val shape = RoundedCornerShape(GaSpacing.xs)
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
     val (widthDp, heightDp) = libraryThumbnailSizeDp(rowSize, miniSize)
     Box(
-        Modifier.size(widthDp.dp, heightDp.dp).clip(shape).background(brush).testTag("LIBRARY_THUMBNAIL"),
+        Modifier.layout { measurable, constraints ->
+            // Row measures artwork before weighted text. Give the menu, handle and title space first.
+            val trailing = GaControl.touchTarget + rowSize.textSpacing + if (dragEnabled) 24.dp else 0.dp
+            val usable = (constraints.maxWidth - trailing.roundToPx()).coerceAtLeast(0)
+            val title = (128.dp * fontScale.coerceIn(1f, 1.5f)).roundToPx()
+            val limit = maxOf(usable / 4, usable - title)
+            val width = minOf(widthDp.dp.roundToPx(), limit)
+            val height = (width.toFloat() * heightDp / widthDp).roundToInt()
+            val content = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(width, height))
+            layout(width, height) { content.placeRelative(0, 0) }
+        }.clip(shape).background(brush).testTag("LIBRARY_THUMBNAIL"),
         contentAlignment = Alignment.Center,
     ) {
         if (image != null) {
@@ -1125,7 +1180,7 @@ private fun MediaThumbnail(file: MediaFile, bitmap: Bitmap?, rowSize: LibraryRow
 @Composable
 private fun MessageState(title: String, body: String, buttonText: String, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().padding(28.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -1133,17 +1188,17 @@ private fun MessageState(title: String, body: String, buttonText: String, onClic
         Spacer(Modifier.height(12.dp))
         Text(body, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onClick) { Text(buttonText) }
+        Button(onClick = onClick) { Text(buttonText, textAlign = TextAlign.Center) }
     }
 }
 
-private fun shareBatchMessage(language: AppLanguage, count: Int, size: String): String = when (language) {
+internal fun shareBatchMessage(language: AppLanguage, count: Int, size: String): String = when (language) {
     AppLanguage.TRADITIONAL_CHINESE -> "$count 個檔案 • $size。接收應用程式可能拒絕過大的批次。"
     AppLanguage.CANTONESE -> "$count 個檔案 • $size。一次過太多檔，對面個 App 可能唔收。"
     AppLanguage.JAPANESE -> "$count ファイル • $size。大量のファイルは受信先アプリで拒否される場合があります。"
-    AppLanguage.GERMAN -> "$count Dateien • $size. Empfangende Apps können sehr große Stapel ablehnen."
-    AppLanguage.FRENCH -> "$count fichiers • $size. Les applications de destination peuvent refuser un lot très volumineux."
-    AppLanguage.ENGLISH -> "$count files • $size. Receiving apps may reject a very large batch."
+    AppLanguage.GERMAN -> if (count == 1) "1 Datei • $size" else "$count Dateien • $size. Empfangende Apps können sehr große Stapel ablehnen."
+    AppLanguage.FRENCH -> if (count == 1) "1 fichier • $size" else "$count fichiers • $size. Les applications de destination peuvent refuser un lot très volumineux."
+    AppLanguage.ENGLISH -> if (count == 1) "1 file • $size" else "$count files • $size. Receiving apps may reject a very large batch."
 }
 
 private val LibraryRowSize.verticalPadding get() = when (this) { LibraryRowSize.SMALL -> 2.75.dp; LibraryRowSize.MEDIUM -> 6.dp; LibraryRowSize.LARGE -> 8.dp }

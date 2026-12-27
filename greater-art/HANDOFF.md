@@ -10,6 +10,9 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.78 / code 496 — Android beta, SOURCE_ONLY.** Browse the full authorized Library independently of the current playlist or filter. Keep the browser open during a same-source refresh, close actions for replaced files, and reject Download deletion on changed size or timestamp. This metadata check does not prove byte identity. Verify with synthetic originals only.
+- Test narrow and large-text Library, Settings, Now Playing readouts, Stack drag/undo and the short landscape card strip. Moving cards must not change the primary track or saved mix order. Compare ordinary repeat choices and active Stack loop separately. Verify exclusion of one folder leaves a similarly named sibling, including after restart and revocation. No player engine changes or verified APK in this entry.
+
 - **0.23.66 / code 484 — Android beta, SOURCE_ONLY.** Use the exact paused position for audio and video. Rounding a paused seek down to a half-second moved the thumb after release. Keep the existing 500 ms buckets while playing. Compare the visible thumb with the paused media session at a non-round time. The separate 0.23.65 test is not included.
 
 - **0.23.64 / code 482 — Android beta, SOURCE_ONLY.** Keep the audio waveform, practice markers and time labels in separate rows. The previous overlay placed both timestamps on the bars. Check the actual seek thumb and the readout after tap, drag and release, including a narrow screen. No change to audio processing.

@@ -16,7 +16,9 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.66 (code 484)**
+Current source: **0.23.78 (code 496)**
+Allowed consumed transition: **0.23.66 (code 484) -> 0.23.78 (code 496)**
+Parallel commits already consumed the intervening beta identities. Reserve their numbers only.
 Allowed consumed transition: **0.23.64 (code 482) -> 0.23.66 (code 484)**
 A separate private test build consumed 0.23.65 (code 483). Reserve its identity only.
 Allowed consumed transition: **0.23.52 (code 470) -> 0.23.58 (code 476)**
@@ -597,3 +599,15 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.63 (code 481): Keep the Compose BOM update with the existing Kotlin plugin for CodeQL compatibility. Ignore seek completion when the user has not changed the timeline position. SOURCE_ONLY.
 - 0.23.64 (code 482): Place the audio time labels, waveform hint and markers below the seek bar instead of on top of it. SOURCE_ONLY.
 - 0.23.66 (code 484): Show the exact paused seek position and keep the existing 500 ms playback update rate. SOURCE_ONLY.
+- 0.23.67 (code 485): Reserved by a separate beta commit. Identity only.
+- 0.23.68 (code 486): Reserved by a separate beta commit. Identity only.
+- 0.23.69 (code 487): Reserved by a separate beta commit. Identity only.
+- 0.23.70 (code 488): Reserved by a separate beta commit. Identity only.
+- 0.23.71 (code 489): Reserved by a separate beta commit. Identity only.
+- 0.23.72 (code 490): Reserved by a separate beta commit. Identity only.
+- 0.23.73 (code 491): Reserved by a separate beta commit. Identity only.
+- 0.23.74 (code 492): Reserved by a separate beta commit. Identity only.
+- 0.23.75 (code 493): Reserved by a separate beta commit. Identity only.
+- 0.23.76 (code 494): Reserved by a separate beta commit. Identity only.
+- 0.23.77 (code 495): Reserved by a separate beta commit. Identity only.
+- 0.23.78 (code 496): Browse the authorized Library by folder, group and filter. Improve Settings, Queue, Stack controls and deletion checks. SOURCE_ONLY.

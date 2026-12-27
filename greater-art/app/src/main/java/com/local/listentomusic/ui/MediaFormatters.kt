@@ -1,6 +1,23 @@
 package com.local.listentomusic.ui
 
+import com.local.listentomusic.model.MediaFile
 import java.util.Locale
+
+/** Show the same useful details in the Library and the queue. Never parse a content URI as a title. */
+internal fun mediaDetails(file: MediaFile, wrapArtist: Boolean = false): String? {
+    val filename = file.relativePath?.substringAfterLast('/')?.takeIf { '.' in it }
+        ?: file.name.takeUnless { file.hasLocalTitle }
+        ?: file.sourcePath.takeUnless { it.startsWith("content:", ignoreCase = true) }
+    val artist = file.artist.trim().takeUnless { it.isBlank() || it == "<unknown>" }
+    val duration = file.durationMs.takeIf { it > 0 }?.let(::formatDuration)
+    val extension = filename?.substringAfterLast('.', "")?.takeIf { it.length in 1..6 && it.all(Char::isLetterOrDigit) }
+        ?.uppercase(Locale.ROOT)
+    val bytes = file.sizeBytes.takeIf { it > 0 }?.let(::formatBytes)
+    if (wrapArtist && artist != null && duration != null) {
+        return artist + "\n" + listOfNotNull(duration, extension, bytes).joinToString(" · ")
+    }
+    return listOfNotNull(duration, artist, extension, bytes).joinToString("  ·  ").ifEmpty { null }
+}
 
 /** Metadata duration may be unknown; a playback position of zero is not. */
 internal fun formatDuration(milliseconds: Long): String =

@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
+import androidx.compose.ui.test.FontScale
+import androidx.compose.ui.test.then
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
@@ -72,12 +74,16 @@ class CompactNowPlayingTest {
 
     @Test fun audioAt320KeepsCompactControlsAndActions() = exercise(DpSize(320.dp, 640.dp), false)
     @Test fun audioAt384KeepsCompactControlsAndActions() = exercise(DpSize(384.dp, 760.dp), false)
+    @Test fun shortLandscapeKeepsTheQueueAndControlsUsable() =
+        exercise(DpSize(560.dp, 252.dp), video = false, largeLandscape = true)
     @Test fun videoAt320KeepsCompactControlsAndActions() = exercise(DpSize(320.dp, 640.dp), true)
     @Test fun videoAt384KeepsCompactControlsAndActions() = exercise(DpSize(384.dp, 760.dp), true)
     @Test fun audioLightHeaderStaysTransparent() = exercise(DpSize(320.dp, 640.dp), false, ThemeMode.LIGHT)
     @Test fun videoLightHeaderStaysTransparent() = exercise(DpSize(320.dp, 640.dp), true, ThemeMode.LIGHT)
 
-    private fun exercise(size: DpSize, video: Boolean, theme: ThemeMode = ThemeMode.DARK) {
+    private fun exercise(
+        size: DpSize, video: Boolean, theme: ThemeMode = ThemeMode.DARK, largeLandscape: Boolean = false,
+    ) {
         assertFalse("The isolated compact-player fixture requires no active Stack", StackPlayback.state.value.active)
         val extension = if (video) "mp4" else "mp3"
         val files = List(20) { index ->
@@ -105,7 +111,8 @@ class CompactNowPlayingTest {
         var density = 0f
 
         compose.setContent {
-            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(size)) {
+            val viewport = DeviceConfigurationOverride.ForcedSize(size)
+            DeviceConfigurationOverride(if (largeLandscape) viewport then DeviceConfigurationOverride.FontScale(1.5f) else viewport) {
                 GreaterArtTheme(theme) {
                     density = LocalDensity.current.density
                     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
@@ -168,14 +175,22 @@ class CompactNowPlayingTest {
         val transportBefore = bounds("TRANSPORT_CONTROLS")
         val seekBefore = slider.fetchSemanticsNode().boundsInRoot
         val queueBounds = bounds("NOW_PLAYING_QUEUE")
-        assertTrue("The flexible queue must remain above the fixed timeline", queueBounds.bottom <= seekBefore.top + 1f)
+        if (largeLandscape) {
+            val cover = bounds("AUDIO_ARTWORK")
+            assertTrue("The artwork must stay square", cover.width > 0 && kotlin.math.abs(cover.width - cover.height) <= 1f)
+            assertTrue("Artwork cannot cover the timeline", cover.bottom <= seekBefore.top + 1f)
+            assertTrue("The queue must sit beside the transport", queueBounds.left >= transportBefore.right - 1f)
+        } else {
+            assertTrue("The flexible queue must remain above the fixed timeline", queueBounds.bottom <= seekBefore.top + 1f)
+        }
         assertTrue("Transport must fit inside the visible player", transportBefore.bottom <= compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom)
         val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex))
         list.performScrollToIndex(19)
         assertEquals("List scrolling must not move transport", transportBefore, bounds("TRANSPORT_CONTROLS"))
         assertEquals("List scrolling must not move seeking", seekBefore, slider.fetchSemanticsNode().boundsInRoot)
         list.performScrollToIndex(0)
-        capture("${if (video) "video" else "audio"}-${size.width.value.toInt()}-$theme-portrait")
+        val orientation = if (largeLandscape) "landscape" else "portrait"
+        capture("${if (video) "video" else "audio"}-${size.width.value.toInt()}-$theme-$orientation")
 
         compose.onNodeWithContentDescription("Add to Favorites").performClick()
         compose.onNodeWithContentDescription("Remove from Favorites").assertIsDisplayed()

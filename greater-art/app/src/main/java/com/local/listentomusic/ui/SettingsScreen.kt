@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +43,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -57,6 +60,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,6 +74,10 @@ import androidx.media3.common.Player
 import com.local.listentomusic.BuildConfig
 import com.local.listentomusic.PlaybackUiState
 import com.local.listentomusic.data.AppLanguage
+import com.local.listentomusic.data.AndroidScopedDiscoveryAccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.local.listentomusic.data.AppFont
 import com.local.listentomusic.data.AppBackgroundMode
@@ -91,6 +101,26 @@ private data class PlaybackCycleChoice(
     val random: Boolean,
     val label: String,
 )
+
+private suspend fun selectedFolderName(context: android.content.Context, tree: String): String? =
+    withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val access = AndroidScopedDiscoveryAccess(resolver)
+        try {
+            if (!access.hasReadGrant(tree)) return@withContext null
+            val document = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                android.net.Uri.parse(tree), access.treeRoot(tree))
+            val column = android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            resolver.query(document, arrayOf(column), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(column)) else null
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The provider can be offline or the grant revoked. Never fall back to the raw URI.
+            null
+        }
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -159,6 +189,7 @@ fun SettingsScreen(
     onRestore: () -> Unit,
     onDuplicates: () -> Unit,
     onClearPlayHistory: (() -> Unit)? = null,
+    readFolderName: suspend (android.content.Context, String) -> String? = ::selectedFolderName,
 ) {
     val language = preferences.appLanguage
     var activeSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
@@ -177,12 +208,7 @@ fun SettingsScreen(
     var playlistName by remember { mutableStateOf("") }
     var resetConfirmOpen by remember { mutableStateOf(false) }
     var folderDraft by remember { mutableStateOf("") }
-    val repeatModes = listOf(
-        PlaybackCycleChoice(Player.REPEAT_MODE_ONE, false, uiText(language, "Loop 1", "單曲循環")),
-        PlaybackCycleChoice(Player.REPEAT_MODE_ALL, false, uiText(language, "Loop all", "全部循環")),
-        PlaybackCycleChoice(Player.REPEAT_MODE_ALL, true, uiText(language, "Random", "隨機")),
-        PlaybackCycleChoice(Player.REPEAT_MODE_OFF, false, uiText(language, "Off", "關閉")),
-    )
+    val folderSelected = preferences.scopedMediaTreeUri != null
 
     CompositionLocalProvider(LocalSettingsLanguage provides language) {
     Scaffold(
@@ -406,17 +432,7 @@ fun SettingsScreen(
                     SwitchSetting(uiText(language, "A–B practice controls", "A–B 練習控制"), uiText(language, "Mark a section to repeat. Turning this off clears the markers.", "標記要重複的段落，關閉時會清除標記。"), preferences.showAbRepeat, onShowAbRepeat)
                     SwitchSetting(uiText(language, "Extended local search", "進階本機搜尋"), uiText(language, "Search artist, album and lyrics. Builds a local cache in the background; off by default.", "搜尋歌手、專輯及歌詞，在背景建立本機索引，預設關閉。"), preferences.extendedSearch, onExtendedSearch)
                     ChoiceSetting(uiText(language, "Playback speed", "播放速度"), uiText(language, "Applied immediately and remembered locally.", "立即套用並儲存在本機。"), defaultFirst(speeds, 1f), playback.speed, { "${it}×" }, onSpeed)
-                    ChoiceSetting(
-                        uiText(language, "Repeat", "循環"),
-                        uiText(language, "Choose how playback continues when a track ends.", "選擇曲目結束後如何繼續播放。"),
-                        repeatModes,
-                        repeatModes.first {
-                            it.random == playback.shuffleEnabled &&
-                                (it.random || it.repeatMode == playback.repeatMode)
-                        },
-                        { it.label },
-                        { onPlaybackCycle(it.repeatMode, it.random) },
-                    )
+                    PlaybackCycleSetting(language, playback, onPlaybackCycle)
                     ChoiceSetting(
                         uiText(language, "Jump back / forward", "快退 / 快進"),
                         uiText(language, "How far the skip buttons move playback.", "快退快進按鈕一次移動的時間。"),
@@ -493,25 +509,39 @@ fun SettingsScreen(
             if (activeSection == SettingsSection.FOLDERS) item(key = "section_scoped_folder_preview") {
                 Column {
                 Column(Modifier.fillMaxWidth().padding(horizontal = GaSpacing.lg, vertical = GaSpacing.md)) {
-                    Text(
+                    if (!folderSelected) Text(
                         uiText(language,
                             "Grant access to one media folder to use it as your playable Library without All Files Access.",
                             "授權指定媒體資料夾作為可播放音樂庫，毋須授予所有檔案存取權。"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    preferences.scopedMediaTreeUri?.let { tree ->
+                        key(tree) {
+                            val context = LocalContext.current
+                            val name by produceState<String?>(null) {
+                                value = safeFolderName(readFolderName(context, tree))
+                            }
+                            name?.let {
+                                Text(it, style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                     Text(
-                        if (preferences.scopedMediaTreeUri == null)
-                            uiText(language, "No folder selected", "尚未選擇資料夾")
-                        else scopedSelectedFolderText(language),
+                        if (folderSelected) scopedSelectedFolderText(language)
+                        else uiText(language, "No folder selected", "尚未選擇資料夾"),
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(vertical = GaSpacing.sm),
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
-                        OutlinedButton(onClick = onChooseScopedFolder) {
+                        OutlinedButton(
+                            onClick = onChooseScopedFolder,
+                            border = if (folderSelected) null else ButtonDefaults.outlinedButtonBorder(enabled = true),
+                        ) {
                             Text(scopedChooseFolderLabel(language))
                         }
-                        if (!BuildConfig.FOLDER_ONLY && preferences.scopedMediaTreeUri == null) {
+                        if (!BuildConfig.FOLDER_ONLY && !folderSelected) {
                             TextButton(onClick = onLegacyStorageAccess) {
                                 Text(if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R)
                                     scopedText(language, "All files access (optional)", "所有檔案存取權（選用）",
@@ -522,8 +552,8 @@ fun SettingsScreen(
                                     "Ancien accès au stockage (facultatif)", "舊式儲存權限（可選）"))
                             }
                         }
-                        if (preferences.scopedMediaTreeUri != null) {
-                            TextButton(onClick = onPreviewScopedFolder) {
+                        if (folderSelected) {
+                            TextButton(onClick = onPreviewScopedFolder, colors = ButtonDefaults.filledTonalButtonColors()) {
                                 Text(uiText(language, "Preview", "預覽"))
                             }
                             TextButton(onClick = onClearScopedFolder) {
@@ -537,13 +567,9 @@ fun SettingsScreen(
                     }
                     Text(scopedPreview, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(if (BuildConfig.FOLDER_ONLY) uiText(language,
-                        "Revoking access disconnects the folder without deleting files. Choose a folder to listen again.",
-                        "撤銷權限不會刪除檔案。重新選擇資料夾即可繼續播放。")
-                    else uiText(language,
-                        "Library uses the selected folder. Clear it to return to Download. To delete an original, select that file again and confirm. Some providers do not support deletion.",
-                        "音樂庫會使用所選資料夾。清除後返回下載資料夾。刪除原始檔案時，需重新選取該檔案並確認。部分提供者不支援刪除。"),
+                    Text(scopedFolderHelp(language, folderSelected, BuildConfig.FOLDER_ONLY),
                         style = MaterialTheme.typography.bodySmall)
+                    if (folderSelected) Text(scopedDeletionHelp(language), style = MaterialTheme.typography.bodySmall)
                     if (!BuildConfig.FOLDER_ONLY) TextButton(onClick = onScanScopedDownloads) {
                         Text(scopedScanLabel(language))
                     }
@@ -552,12 +578,16 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                    Text(if (BuildConfig.FOLDER_ONLY) uiText(language, "Excluded subfolders", "排除的子資料夾")
+                    Text(if (folderSelected || BuildConfig.FOLDER_ONLY) uiText(language, "Excluded subfolders", "排除的子資料夾")
                         else uiText(language, "Excluded Download folders", "排除的 Download 資料夾"), Modifier.padding(horizontal = GaSpacing.lg, vertical = GaSpacing.xs), fontWeight = FontWeight.Bold)
                     val normalizedFolder = normalizeExcludedFolderInput(folderDraft)
                     OutlinedTextField(folderDraft, { folderDraft = it }, label = { Text(uiText(language, "Folder / subfolder", "資料夾 / 子資料夾")) },
                         isError = folderDraft.isNotBlank() && normalizedFolder == null,
-                        supportingText = { if (folderDraft.isNotBlank() && normalizedFolder == null) Text(uiText(language, "Use a relative folder path without . or .. or :", "請輸入相對資料夾路徑，不可包含 .、.. 或 :")) },
+                        supportingText = {
+                            Text(if (folderDraft.isNotBlank() && normalizedFolder == null)
+                                uiText(language, "Use a relative folder path without . or .. or :", "請輸入相對資料夾路徑，不可包含 .、.. 或 :")
+                            else scopedExclusionHelp(language))
+                        },
                         singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = GaSpacing.lg, vertical = GaSpacing.sm))
                     TextButton(onClick = {
                         normalizedFolder?.let { onFolderExcluded(it, true); folderDraft = "" }
@@ -575,8 +605,8 @@ fun SettingsScreen(
                         OutlinedButton(onClick = onBackup, modifier = Modifier.weight(1f)) { Text(uiText(language, "Back up settings", "備份設定")) }
                         OutlinedButton(onClick = onRestore, modifier = Modifier.weight(1f)) { Text(uiText(language, "Restore backup", "還原備份")) }
                     }
-                    if (!BuildConfig.FOLDER_ONLY || preferences.scopedMediaTreeUri != null)
-                        ActionCard(Icons.Rounded.Cached, if (BuildConfig.FOLDER_ONLY) uiText(language, "Rescan selected folder", "重新掃描所選資料夾")
+                    if (!BuildConfig.FOLDER_ONLY || folderSelected)
+                        ActionCard(Icons.Rounded.Cached, if (folderSelected) uiText(language, "Rescan selected folder", "重新掃描所選資料夾")
                             else uiText(language, "Scan Download again", "重新掃描 Download"), uiText(language, "Refresh the recursive local media index.", "重新整理遞迴本機媒體索引。"), uiText(language, "Rescan", "重新掃描")) { onRescan(); onBack() }
                     ActionCard(
                         Icons.Rounded.DeleteSweep,
@@ -639,7 +669,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { deletePlaylist = null },
             title = { Text(uiText(language, "Delete playlist?", "刪除播放清單？")) },
-            text = { Text(uiText(language, "${playlist.name} will be removed. Media files stay untouched.", "將移除「${playlist.name}」，媒體檔案不會被刪除。")) },
+            text = { Text(playlistRemovalMessage(language, playlist.name)) },
             confirmButton = { TextButton(onClick = { onDeletePlaylist(playlist.id); deletePlaylist = null }) { Text(uiText(language, "Delete", "刪除")) } },
             dismissButton = { TextButton(onClick = { deletePlaylist = null }) { Text(uiText(language, "Cancel", "取消")) } },
         )
@@ -649,7 +679,15 @@ fun SettingsScreen(
             onDismissRequest = { resetConfirmOpen = false },
             icon = { Icon(Icons.Rounded.RestartAlt, null, tint = MaterialTheme.colorScheme.error) },
             title = { Text(uiText(language, "Reset every setting?", "重設所有設定？"), color = MaterialTheme.colorScheme.error) },
-            text = { Text(uiText(language, "This restores Mini window, dark theme, Repeat One and every other preference. Playlists and media files stay safe.", "這會還原迷你視窗、深色主題、單曲循環及所有偏好。播放清單與媒體檔案不受影響。")) },
+            text = {
+                Text(
+                    uiText(language,
+                        "Reset clears listening history, the saved queue and your folder and background choices. Playlists and media files stay.",
+                        "重設會清除聆聽記錄、已儲存的播放佇列，以及資料夾和背景選擇。播放清單和媒體檔案會保留。",
+                    ),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = { onReset(); cacheCleared = false; resetConfirmOpen = false },
@@ -669,6 +707,42 @@ private fun NameDialog(language: AppLanguage, playlist: LocalPlaylist?, name: St
         text = { OutlinedTextField(name, onName, singleLine = true, label = { Text(uiText(language, "Playlist name", "播放清單名稱")) }) },
         confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = onConfirm) { Text(uiText(language, "Save", "儲存")) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(uiText(language, "Cancel", "取消")) } },
+    )
+}
+
+@Composable
+internal fun PlaybackCycleSetting(
+    language: AppLanguage,
+    playback: PlaybackUiState,
+    onPlaybackCycle: (Int, Boolean) -> Unit,
+    onStackLoop: (Boolean) -> Unit = com.local.listentomusic.playback.StackPlayback::setLoop,
+) {
+    // An active Stack has a single loop, even while paused. Its transport ignores queue repeat.
+    if (playback.stackCount > 0) {
+        SwitchSetting(
+            uiText(language, "Loop whole Stack", "循環整個疊播"),
+            uiText(language, "Restart all tracks when the Stack ends.", "疊播結束時，所有音軌會從頭播放。"),
+            playback.repeatMode == Player.REPEAT_MODE_ALL,
+            onStackLoop,
+        )
+        return
+    }
+    val repeatModes = listOf(
+        PlaybackCycleChoice(Player.REPEAT_MODE_ONE, false, uiText(language, "Loop 1", "單曲循環")),
+        PlaybackCycleChoice(Player.REPEAT_MODE_ALL, false, uiText(language, "Loop all", "全部循環")),
+        PlaybackCycleChoice(Player.REPEAT_MODE_ALL, true, uiText(language, "Random", "隨機")),
+        PlaybackCycleChoice(Player.REPEAT_MODE_OFF, false, uiText(language, "Off", "關閉")),
+    )
+    ChoiceSetting(
+        uiText(language, "Repeat", "循環"),
+        uiText(language, "Choose how playback continues when a track ends.", "選擇曲目結束後如何繼續播放。"),
+        repeatModes,
+        repeatModes.first {
+            it.random == playback.shuffleEnabled &&
+                (it.random || it.repeatMode == playback.repeatMode)
+        },
+        { it.label },
+        { onPlaybackCycle(it.repeatMode, it.random) },
     )
 }
 

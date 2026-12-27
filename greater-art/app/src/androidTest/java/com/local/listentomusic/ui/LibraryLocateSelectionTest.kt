@@ -8,6 +8,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.unit.dp
@@ -26,7 +31,12 @@ import org.junit.Test
 class LibraryLocateSelectionTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun openResults(indexed: Boolean = true, count: Int = 1, scoped: Boolean = false) {
+    private fun openResults(indexed: Boolean = true, count: Int = 1, scoped: Boolean = false,
+        hidden: Boolean = false, startStack: (List<MediaFile>) -> Boolean = { false },
+        update: (LibraryUiState) -> LibraryUiState = { it },
+        play: (MediaFile, List<MediaFile>?, Long?) -> Unit = { _, _, _ ->
+            error("Browsing or locating must not start playback")
+        }) {
         val provider = "content://com.android.externalstorage.documents"
         val tree = "$provider/tree/primary%3AMusic"
         fun song(name: String): MediaFile {
@@ -41,12 +51,15 @@ class LibraryLocateSelectionTest {
         val matches = listOf(match) + (2..count).map {
             MediaFile("/other$it.mp3", "Other $it.mp3", 60000, 1, 0, MediaKind.AUDIO)
         }
-        val results = LibraryUiState(LibraryStatus.READY, matches, query = "oth", targetPath = "/")
+        val results = LibraryUiState(LibraryStatus.READY, if (hidden) emptyList() else matches,
+            query = if (hidden) "no-such-song" else "oth", targetPath = "/")
         compose.setContent {
             GreaterArtTheme(ThemeMode.DARK) {
                 LibraryScreen(
-                    appName = "Greater Art", state = results,
-                    preferences = UserPreferences(showThumbnails = false, scopedMediaTreeUri = if (scoped) tree else null),
+                    appName = "Greater Art", state = update(results),
+                    preferences = UserPreferences(showThumbnails = false, scopedMediaTreeUri = if (scoped) tree else null,
+                        playlists = if (hidden) listOf(com.local.listentomusic.data.LocalPlaylist("p", "Practice",
+                            listOf(match.path))) else emptyList(), activePlaylistId = if (hidden) "p" else null),
                     playHistory = emptyList(), currentPath = current.sourcePath, contentPadding = PaddingValues(0.dp),
                     isPlaying = scoped, onRequestScopedDelete = { error("Preview must not delete") },
                     onChooseScopedFolder = {}, onRefresh = { error("Locate must not scan") },
@@ -56,12 +69,86 @@ class LibraryLocateSelectionTest {
                     onCreatePlaylistAndSeed = { _, _, _ -> }, onPlayPlaylist = {}, onAddToPlaylist = { _, _ -> },
                     onRemoveFromPlaylist = {}, onDeletePlaylist = {}, onDeleteFile = { null }, onShareMedia = {},
                     onShareCurrentList = {}, onShareSelectedFiles = {}, onToggleFavourite = {}, onLoadThumbnail = { null },
-                    onOpenSettings = {}, onStackTogether = { false }, onPlay = { error("Locate must not start playback") },
+                    onOpenSettings = {}, onStackTogether = startStack, onPlay = { error("Locate must not start playback") },
                     onEditDisplay = {}, onCreateRule = {}, onAddSelected = { _, _ -> }, onCreateSelected = { _, _ -> },
-                    showTopBar = scoped, fullLibrary = if (indexed) listOf(current) + matches else matches,
+                    showTopBar = scoped, onPlayChoice = play,
+                    fullLibrary = if (hidden) listOf(current.copy(relativePath = "Covers/Studio/Current.mp3"),
+                        match.copy(relativePath = "Covers/Studio/Other.mp3"), song("Outside"))
+                        else if (indexed) listOf(current) + matches else matches,
                 )
             }
         }
+    }
+
+    @Test fun browseEscapesEmptyResultsAndBackPreservesPlaylistAndQuery() {
+        openResults(scoped = true, hidden = true)
+        compose.onNodeWithContentDescription("Browse by").performClick()
+        compose.onNodeWithText("Outside").assertIsDisplayed()
+        compose.onNodeWithText("Folders").performClick()
+        compose.onNodeWithText("Covers").performClick()
+        compose.onNodeWithText("Studio").performClick()
+        compose.onNodeWithText("Current").performClick()
+        Espresso.pressBack()
+        compose.onNodeWithText("Studio").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.onNodeWithText("Covers").assertIsDisplayed()
+        Espresso.pressBack()
+        compose.onNodeWithText("no-such-song").assertIsDisplayed()
+        compose.onNodeWithText("Practice").assertIsDisplayed()
+    }
+
+    @Test fun nestedFolderStartsOnlyItsOwnQueue() {
+        val results = mutableListOf<Pair<String,List<String>>>()
+        openResults(scoped = true, hidden = true) { track, queue, _ ->
+            results.add(track.displayTitle to requireNotNull(queue).map { it.displayTitle })
+        }
+        compose.onNodeWithContentDescription("Browse by").performClick()
+        compose.onNodeWithText("Folders").performClick()
+        compose.onNodeWithText("Covers").performClick()
+        compose.onNodeWithText("Studio").performClick()
+        compose.onNodeWithText("Other").performClick()
+        compose.runOnIdle { assertEquals(listOf("Other" to listOf("Current", "Other")), results) }
+    }
+
+    @Test fun selectAllInStudioSendsOnlyItsTracksToStack() {
+        val requests = mutableListOf<List<String>>()
+        openResults(scoped = true, hidden = true, startStack = { group ->
+            requests.add(group.map { it.displayTitle })
+            true
+        })
+        compose.onNodeWithContentDescription("Browse by").performClick()
+        compose.onNodeWithText("Folders").performClick()
+        compose.onNodeWithText("Covers").performClick()
+        compose.onNodeWithText("Studio").performClick()
+        compose.onNodeWithContentDescription("Actions").performClick()
+        compose.onNodeWithText("Select all").performClick()
+        compose.onNodeWithContentDescription("Stack together (2–8 files)").performClick()
+        compose.runOnIdle { assertEquals(listOf(listOf("Current", "Other")), requests) }
+        compose.onNodeWithText("no-such-song").assertIsDisplayed()
+    }
+
+    @Test fun searchAcrossFoldersDoesNotReplaceTheLibraryQuery() {
+        openResults(scoped = true, hidden = true)
+        compose.onNodeWithContentDescription("Browse by").performClick()
+        compose.onNodeWithContentDescription("Search songs and folders").performClick()
+        compose.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextInput("Studio")
+        compose.onNodeWithText("Current").assertIsDisplayed()
+        compose.onNodeWithText("Outside").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Outside").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("no-such-song").assertIsDisplayed()
+    }
+
+    @Test fun unavailableDatesAreNotOfferedAndDurationCanBeCancelled() {
+        openResults(scoped = true, hidden = true)
+        compose.onNodeWithContentDescription("Browse by").performClick()
+        compose.onNodeWithContentDescription("Filters").performClick()
+        compose.onNodeWithText("Date · Available for 0 of 3").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("7 days").assertDoesNotExist()
+        compose.onNodeWithText("Under 3 min").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performScrollTo().performClick()
+        compose.onNodeWithText("Outside").assertIsDisplayed()
     }
 
     @Test fun treePlaybackPreviewsTheIndexedSongWithoutReplayOrScopedDelete() {
@@ -95,6 +182,38 @@ class LibraryLocateSelectionTest {
         compose.onNodeWithText("This song is not in the Library.", substring = true).assertDoesNotExist()
         compose.onNodeWithText("oth").assertIsDisplayed()
         assertEquals(before, row.assertIsDisplayed().fetchSemanticsNode().boundsInRoot)
+    }
+
+    @Test fun browsingFolderSurvivesSameLibraryRefreshWithEmptySearchResults() {
+        val scanning = androidx.compose.runtime.mutableStateOf(false)
+        openResults(scoped = true, hidden = true, update = {
+            if (scanning.value) it.copy(status = LibraryStatus.SCANNING) else it
+        })
+        compose.onNodeWithContentDescription("Browse by").performClick()
+        compose.onNodeWithText("Folders").performClick()
+        compose.onNodeWithText("Covers").performClick()
+        compose.onNodeWithText("Studio").performClick()
+        compose.onNodeWithText("Other").assertIsDisplayed()
+        compose.runOnIdle { scanning.value = true }
+        compose.waitForIdle()
+        compose.runOnIdle { scanning.value = false }
+        compose.onNodeWithText("Studio").assertIsDisplayed()
+        compose.onNodeWithText("Other").assertIsDisplayed()
+        compose.onNodeWithText("Outside").assertDoesNotExist()
+    }
+
+    @Test fun staleMenuDoesNotFollowAReplacementOrReopenWhenOriginalReturns() {
+        val delta = androidx.compose.runtime.mutableIntStateOf(0)
+        openResults(update = { list ->
+            list.copy(files = list.files.map { it.copy(sizeBytes = it.sizeBytes + delta.intValue) })
+        })
+        compose.onAllNodesWithContentDescription("Actions")[0].performClick()
+        compose.onNodeWithContentDescription("Add to list").performClick()
+        compose.onNodeWithText("Song list").assertIsDisplayed()
+        compose.runOnIdle { delta.intValue = 1 }
+        compose.onNodeWithText("Song list").assertDoesNotExist()
+        compose.runOnIdle { delta.intValue = 0 }
+        compose.onNodeWithText("Song list").assertDoesNotExist()
     }
 
     @Test fun locatePreviewCannotAddHiddenSongsToAnExistingFilteredSelection() {

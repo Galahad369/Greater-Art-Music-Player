@@ -93,17 +93,23 @@ internal fun SpeedDialIcon(speed: Float, tint: Color, modifier: Modifier = Modif
     }
 }
 
-/** Cached cover, not a fabricated timestamp-specific video frame. Never decodes while scrubbing. */
+/** Keep both times on the same baseline. The optional cached cover must not move either clock. */
 @Composable
-internal fun ScrubReadout(artwork: Bitmap?, time: String, seeking: Boolean) {
-    val lift = animateFloatAsState(if (seeking) 1f else 0f, tween(GaMotion.quickMs), label="scrub-peel")
-    Row(Modifier.height(32.dp).graphicsLayer { rotationX = (1f-lift.value)*8f; translationY=(1f-lift.value)*2f }
-        .clip(RoundedCornerShape(8.dp)).background(if (seeking) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-        .padding(horizontal=GaSpacing.sm), verticalAlignment=Alignment.CenterVertically) {
-        if (seeking && artwork != null) {
-            Image(artwork.asImageBitmap(), null, Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)), contentScale=ContentScale.Crop)
-            Spacer(Modifier.width(GaSpacing.sm))
+internal fun TimelineReadouts(time: String, duration: String, seeking: Boolean, artwork: Bitmap? = null) {
+    val style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(horizontal = GaSpacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm),
+    ) {
+        Text(time, style = style, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+        Box(Modifier.weight(1f)) {
+            if (seeking && artwork != null) {
+                Image(remember(artwork) { artwork.asImageBitmap() }, null,
+                    Modifier.size(26.dp).clip(RoundedCornerShape(5.dp)), contentScale = ContentScale.Crop)
+            }
         }
-        Text(time, color=MaterialTheme.colorScheme.secondary, style=MaterialTheme.typography.labelLarge)
+        Text(duration, style = style, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

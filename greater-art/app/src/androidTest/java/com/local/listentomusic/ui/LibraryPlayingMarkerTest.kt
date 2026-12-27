@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -91,6 +93,33 @@ class LibraryPlayingMarkerTest {
 
     private fun bounds(tag: String): List<Rect> =
         compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsInRoot }
+
+    @Test fun largeMiniAndLargeRowStillLeaveSpaceForTitlesAndActionsOnNarrowScreens() {
+        val reorder = mutableStateOf(false)
+        compose.setContent {
+            GreaterArtTheme(ThemeMode.DARK) {
+                Box(Modifier.width(320.dp)) {
+                    Rows(Configuration(size = LibraryRowSize.LARGE, mini = LibraryRowSize.LARGE,
+                        reorder = reorder.value), current = 0)
+                }
+            }
+        }
+        for (drag in listOf(false, true)) {
+            compose.runOnIdle { reorder.value = drag }
+            val titles = bounds("LIBRARY_MEDIA_TITLE")
+            val covers = bounds("LIBRARY_THUMBNAIL")
+            val rows = bounds("LIBRARY_MEDIA_FOREGROUND")
+            assertEquals(2, titles.size)
+            for (i in files.indices) {
+                val menu = compose.onNodeWithContentDescription("Actions $i").assertIsDisplayed()
+                    .assertWidthIsEqualTo(48.dp).fetchSemanticsNode().boundsInRoot
+                assertTrue("Title width collapsed", titles[i].width >= rows[i].width * .33f)
+                assertTrue(covers[i].right < titles[i].left)
+                assertTrue(titles[i].right <= menu.left)
+                assertTrue(menu.right <= rows[i].right)
+            }
+        }
+    }
 
     @Test fun compactArtworkIndentsOnlyCurrentTrackAndKeepsTitlesAndActionsAligned() {
         val config = mutableStateOf(Configuration())

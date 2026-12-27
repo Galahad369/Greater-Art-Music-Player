@@ -14,6 +14,12 @@ internal fun Map<String, LocalOverride>.playerTitle(id: String?, file: MediaFile
         ?: file?.takeIf { it.path == id }?.displayTitle
         ?: mediaTitle(fallback, id)
 
+// Media3 omits the local cover, while a saved Stack row may still carry a removed one.
+internal fun Map<String, LocalOverride>.queueCoverFile(file: MediaFile): MediaFile {
+    val cover = get(file.path)?.coverUri.orEmpty()
+    return if (file.coverUri == cover) file else file.copy(coverUri = cover)
+}
+
 @Immutable
 data class MediaFile(
     val path: String,

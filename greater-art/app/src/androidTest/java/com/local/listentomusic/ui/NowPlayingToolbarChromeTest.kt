@@ -117,6 +117,31 @@ class NowPlayingToolbarChromeTest {
     }
 
 
+    @Test fun exactlySixActionsAndTheGripFitOnOneLineWithoutPadding() {
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(
+                LocalDensity provides androidx.compose.ui.unit.Density(1f)
+            ) {
+                GreaterArtTheme(ThemeMode.DARK) {
+                    Box(Modifier.width(360.dp)) {
+                        NowPlayingTopBar(AppLanguage.ENGLISH, {}, {}, {}, {}, onLock = {},
+                            reservePullHandle = true, modifier = Modifier.testTag("exact-toolbar"))
+                    }
+                }
+            }
+        }
+        val group = compose.onNodeWithTag("exact-toolbar").fetchSemanticsNode().boundsInRoot
+        assertEquals(48f, group.height, 0.1f)
+        val gap = compose.onNodeWithTag("EXPANDED_TOOLBAR_HANDLE_GAP").fetchSemanticsNode().boundsInRoot
+        assertEquals(72f, gap.width, 0.1f)
+        val cells = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().map { it.boundsInRoot }
+        assertEquals(6, cells.size)
+        (cells + gap).sortedBy { it.left }.zipWithNext().forEach { (a, b) ->
+            assertEquals(a.right, b.left, 0.1f)
+            assertEquals(a.top, b.top, 0.1f)
+        }
+    }
+
     @Test fun nativeIconCenterTapsAndCentralPullGestureCoexist() {
         val clicked = mutableListOf<String>()
         var pulls = 0

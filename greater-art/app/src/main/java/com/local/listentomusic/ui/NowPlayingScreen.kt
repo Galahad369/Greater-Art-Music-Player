@@ -17,8 +17,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.Transition
@@ -48,6 +47,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
@@ -60,6 +61,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
@@ -145,6 +147,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.derivedStateOf
 import com.local.listentomusic.ui.components.GaIconAction
 import com.local.listentomusic.playback.StackPlayback
@@ -184,6 +188,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -206,6 +211,7 @@ import com.local.listentomusic.SleepTimerState
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.playerTitle
+import com.local.listentomusic.model.queueCoverFile
 import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.LocalLyrics
 import com.local.listentomusic.sleepTimerOptions
@@ -652,7 +658,7 @@ fun NowPlayingScreen(
                 crop = immersiveVideo && fullscreenFrameMode == FullscreenFrameMode.CROP,
                 zoom = frameAmbientZoom, panX = frameAmbientPan.x, panY = frameAmbientPan.y,
                 intensity = frameAmbientLight *
-                    (1f - com.local.listentomusic.ui.components.ambientUnit(playerAmbient?.backgroundDim ?: 0f)),
+                    (1f - com.local.listentomusic.ui.components.ambientUnit(playerAmbient.backgroundDim)),
                 onFailure = { frameAmbientFailed = true },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -1481,7 +1487,9 @@ private fun AudioPlayer(
         modifier = modifier,
     ) {
         val compactHeight = maxWidth > maxHeight
-        val artSize = if (compactHeight) minOf(maxWidth * 0.25f, maxHeight * 0.65f)
+        val twoPanes = compactHeight && maxWidth >= 460.dp && maxHeight < 340.dp
+        val artSize = if (twoPanes) minOf(104.dp, maxHeight * .32f)
+            else if (compactHeight) minOf(maxWidth * 0.25f, maxHeight * 0.65f)
             else minOf(maxWidth * 0.72f, maxHeight * 0.30f)
         val artworkShape = if (blackDiscMode) CircleShape else RoundedCornerShape(GaRadius.panel)
         var seekFeedback by remember { mutableStateOf(0L to 0L) }
@@ -1489,7 +1497,9 @@ private fun AudioPlayer(
         Box(
             modifier = Modifier
                 .padding(vertical = 6.dp)
-                .size(artSize)
+                .sizeIn(maxWidth = artSize, maxHeight = artSize)
+                .aspectRatio(1f)
+                .testTag("AUDIO_ARTWORK")
                 .clip(artworkShape)
                 .background(MaterialTheme.colorScheme.surface.copy(alpha = NOW_PLAYING_ART_STAGE_ALPHA))
                 .pointerInput(seekOffsetMs, playback.currentPath) {
@@ -1545,27 +1555,9 @@ private fun AudioPlayer(
             SeekFeedback(seekFeedback.first, seekFeedback.second, Modifier.align(if (seekFeedback.first < 0) Alignment.CenterStart else Alignment.CenterEnd))
         }
         }
-        val playbackContent: @Composable (Modifier) -> Unit = { bodyModifier ->
-        Column(
-            modifier = bodyModifier.padding(top = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics()) {
-            CurrentMediaHeader(
-                playback = playback,
-                mediaFile = queue.getOrNull(playback.currentQueueIndex)
-                    ?.takeIf { it.path == playback.currentPath }
-                    ?: queue.firstOrNull { it.path == playback.currentPath },
-                isFavourite = isFavourite,
-                onToggleFavourite = onToggleFavourite,
-                onShareCurrentMedia = onShareCurrentMedia,
-                onShareQueue = onShareQueue,
-                canShareQueue = queue.isNotEmpty(),
-                headline = true,
-                onSearch = { searchOpen = !searchOpen },
-            )
-            }
+        val currentFile = queue.getOrNull(playback.currentQueueIndex)?.takeIf { it.path == playback.currentPath }
+            ?: queue.firstOrNull { it.path == playback.currentPath }
+        val queueContent: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit = {
             if (playback.showAbRepeat || playback.showSleepControl) {
                 Spacer(Modifier.height(4.dp))
                 SecondaryControlRow(playback, onSleepTimer, sleepTimer)
@@ -1593,18 +1585,85 @@ private fun AudioPlayer(
                 locateTrigger = locateTrigger,
                 onLocateCurrent = onLocateCurrent,
             )
+        }
+        val transport: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Column(Modifier.fillMaxWidth().playerControlSemantics()) {
-                    WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork)
+                    WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork, twoPanes)
                 }
                 PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,
                     onBeginSpeedHold, onEndSpeedHold)
             }
         }
+        val playbackContent: @Composable (Modifier) -> Unit = { bodyModifier ->
+            Column(
+                modifier = bodyModifier.padding(top = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics()) {
+                    CurrentMediaHeader(
+                        playback = playback,
+                        mediaFile = currentFile,
+                        isFavourite = isFavourite,
+                        onToggleFavourite = onToggleFavourite,
+                        onShareCurrentMedia = onShareCurrentMedia,
+                        onShareQueue = onShareQueue,
+                        canShareQueue = queue.isNotEmpty(),
+                        headline = true,
+                        onSearch = { searchOpen = !searchOpen },
+                    )
+                }
+                queueContent()
+                transport()
+            }
         }
-        // Short landscape windows put artwork beside the controls instead of
-        // spending the transport's fixed height on another vertical section.
-        if (compactHeight) {
+
+        if (twoPanes) {
+            val controlsWidth = maxOf(280.dp, maxWidth * .50f)
+            val showArtist = maxHeight >= 220.dp * LocalDensity.current.fontScale
+            // Reserve the bottom controls before measuring artwork. The queue and its
+            // search field use the other pane, so neither takes height from Play.
+            Row(Modifier.fillMaxSize()) {
+                Column(
+                    Modifier.width(controlsWidth).fillMaxHeight(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().weight(1f).padding(horizontal = GaSpacing.md)
+                            .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        artworkContent()
+                        Column(Modifier.weight(1f).padding(start = GaSpacing.sm)) {
+                            Text(
+                                LocalPlayerTitles.current.playerTitle(playback.currentPath, currentFile, playback.title),
+                                Modifier.fillMaxWidth().testTag("CURRENT_MEDIA_TITLE")
+                                    .inspectElement("CURRENT_MEDIA_TITLE", playback.title)
+                                    .basicMarquee(iterations = 1, initialDelayMillis = 1_200),
+                                style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+                                maxLines = 1, color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            val detail = nowPlayingMetadataLine(currentFile)
+                            if (detail.isNotBlank() && showArtist) {
+                                Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    transport()
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Row(Modifier.fillMaxWidth().playerControlSemantics(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly) {
+                        CurrentMediaActions(playback, isFavourite, onToggleFavourite, onShareCurrentMedia,
+                            onShareQueue, queue.isNotEmpty()) { searchOpen = !searchOpen }
+                    }
+                    queueContent()
+                }
+            }
+        } else if (compactHeight) {
             Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                 artworkContent()
                 playbackContent(Modifier.weight(1f).fillMaxHeight())
@@ -1833,6 +1892,11 @@ internal fun NowPlayingQueue(
     val visibleIndex = remember(visibleQueue, currentQueueIndex) {
         visibleQueue.indexOfFirst { !it.isCompanion && it.index == currentQueueIndex }
     }
+    val lastLayer = remember(visibleQueue, visibleIndex) {
+        var last = visibleIndex
+        while (last >= 0 && visibleQueue.getOrNull(last + 1)?.isCompanion == true) last++
+        visibleQueue.getOrNull(last)?.stableKey
+    }
     val locateIndex = if (grouped && query.isBlank()) (visibleIndex - 1).coerceAtLeast(0) else visibleIndex
     LaunchedEffect(currentQueueIndex, locateIndex) {
         if (visibleIndex >= 0 && !listState.isScrollInProgress) listState.scrollToItem(locateIndex)
@@ -1906,8 +1970,31 @@ internal fun NowPlayingQueue(
                 )
             }
         } else {
+            val edge = MaterialTheme.colorScheme.surface
+            val wrapArtist = LocalDensity.current.fontScale >= 1.5f
             val queueArea = scrollArea.testTag("NOW_PLAYING_QUEUE_LIST")
                 .inspectElement("NOW_PLAYING_QUEUE_LIST", "Scrollable playback queue")
+                .drawWithCache {
+                    val depth = minOf(10.dp.toPx(), size.height / 4f)
+                    val clear = edge.copy(alpha = 0f)
+                    // Fully cover the last few pixels of a clipped glyph, not the whole row.
+                    val top = Brush.verticalGradient(0f to edge, .23f to edge, 1f to clear, endY = depth)
+                    val bottom = Brush.verticalGradient(0f to clear, .77f to edge, 1f to edge,
+                        startY = size.height - depth, endY = size.height)
+                    val strip = androidx.compose.ui.geometry.Size(size.width, depth)
+                    onDrawWithContent {
+                        drawContent()
+                        if (depth <= 0f) return@onDrawWithContent
+                        val layout = listState.layoutInfo
+                        val first = layout.visibleItemsInfo.firstOrNull() ?: return@onDrawWithContent
+                        val last = layout.visibleItemsInfo.last()
+                        val above = if (first.index == 0) (layout.viewportStartOffset - first.offset) / depth else 1f
+                        val below = if (last.index == layout.totalItemsCount - 1)
+                            (last.offset + last.size - layout.viewportEndOffset) / depth else 1f
+                        if (above > 0) drawRect(top, size = strip, alpha = above.coerceAtMost(1f))
+                        if (below > 0) drawRect(bottom, Offset(0f, size.height - depth), strip, alpha = below.coerceAtMost(1f))
+                    }
+                }
             LazyColumn(
                 modifier = if (grouped) queueArea.inspectElement("NOW_PLAYING_STACK_ROWS", "Mix within playback queue") else queueArea,
                 state = listState,
@@ -1968,6 +2055,15 @@ internal fun NowPlayingQueue(
                                     child -> MaterialTheme.colorScheme.primary.copy(alpha = 0.045f)
                                     else -> Color.Transparent
                                 })
+                                .then(if (!child) Modifier else Modifier.drawBehind {
+                                    // Join only the subordinate covers. A later copy is an ordinary queue item.
+                                    val sign = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 1f else -1f
+                                    val x = if (sign > 0f) 28.dp.toPx() else size.width - 28.dp.toPx()
+                                    val end = if (entry.stableKey == lastLayer) center.y else size.height
+                                    val ink = actionTint.copy(alpha = .36f)
+                                    drawLine(ink, Offset(x, 0f), Offset(x, end), 1.dp.toPx())
+                                    drawLine(ink, Offset(x, center.y), Offset(x + sign * 8.dp.toPx(), center.y), 1.dp.toPx())
+                                })
                                 .clickable(enabled = !locked && (!child || available || actionsOpen)) {
                                     when {
                                         actionsOpen -> openActionsKey = null
@@ -1979,14 +2075,16 @@ internal fun NowPlayingQueue(
                                     top = if (child) 0.dp else 4.dp, bottom = if (child) 0.dp else 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            QueueCover(file, onLoadThumbnail,
-                                Modifier.size(if (child) 30.dp else 40.dp).clip(RoundedCornerShape(4.dp))) {
+                            val overrides = LocalPlayerTitles.current
+                            val coverFile = remember(file, overrides) { overrides.queueCoverFile(file) }
+                            QueueCover(coverFile, onLoadThumbnail,
+                                Modifier.size(if (child) 30.dp else 40.dp).clip(RoundedCornerShape(4.dp)), current = selected) {
                                 if (selected) QueueMeter(playing, language) { listState.isScrollInProgress }
                             }
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    LocalPlayerTitles.current.playerTitle(file.path, file, file.name),
+                                    overrides.playerTitle(file.path, file, file.name),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium,
@@ -2000,32 +2098,67 @@ internal fun NowPlayingQueue(
                                     slot?.solo == true -> uiText(language, "Solo", "獨奏")
                                     slot != null -> "${(slot.volume * 100).toInt()}% · " +
                                         java.lang.String.format(java.util.Locale.ROOT, "%+.2fs", slot.offsetMs / 1000.0)
-                                    showFileDetails -> queueDetails(file)
+                                    showFileDetails -> remember(file, wrapArtist) { mediaDetails(file, wrapArtist) }
                                     else -> null
                                 }
-                                if (detail != null) Text(
-                                    detail, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (slot != null && selected) actionTint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                if (detail != null) {
+                                    val ink = if (slot != null && selected) actionTint else MaterialTheme.colorScheme.onSurfaceVariant
+                                    val style = MaterialTheme.typography.labelSmall
+                                    val artist = if (wrapArtist) detail.substringBeforeLast('\n', "") else ""
+                                    if (artist.isNotEmpty()) {
+                                        Text(artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = ink)
+                                        // The technical line has no user text. Keep each unit with its value.
+                                        val technical = remember(detail) { detail.substringAfterLast('\n') }
+                                        androidx.compose.foundation.layout.FlowRow(
+                                            modifier = Modifier.clearAndSetSemantics { contentDescription = technical },
+                                            maxLines = 1,
+                                        ) {
+                                            remember(technical) { technical.split(" · ") }.forEachIndexed { i, part ->
+                                                Text(if (i == 0) part else " · $part", maxLines = 1, style = style, color = ink)
+                                            }
+                                        }
+                                    } else {
+                                        Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis, style = style, color = ink)
+                                    }
+                                }
+                            }
+                            val more: @Composable () -> Unit = {
+                                GaIconAction(
+                                    Icons.Rounded.MoreVert, uiText(language, "Actions", "操作"),
+                                    onClick = { openActionsKey = if (actionsOpen) null else entry.stableKey },
+                                    enabled = !locked,
+                                    tint = actionTint,
+                                    modifier = Modifier.inspectElement("QUEUE_MORE_BUTTON", "Actions for ${file.name}"),
                                 )
                             }
-                            GaIconAction(
-                                Icons.Rounded.MoreVert, uiText(language, "Actions", "操作"),
-                                onClick = { openActionsKey = if (actionsOpen) null else entry.stableKey },
-                                enabled = !locked,
-                                tint = actionTint,
-                                modifier = Modifier.inspectElement("QUEUE_MORE_BUTTON", "Actions for ${file.name}"),
-                            )
-                            if (editableQueue && slots.isEmpty()) {
-                                GaIconAction(Icons.Rounded.KeyboardArrowUp, uiText(language, "Move up", "上移"),
-                                    onClick = { onMoveQueueItem(index, index - 1) },
-                                    enabled = !locked && index > 0, tint = actionTint)
-                                GaIconAction(Icons.Rounded.KeyboardArrowDown, uiText(language, "Move down", "下移"),
-                                    onClick = { onMoveQueueItem(index, index + 1) },
-                                    enabled = !locked && index < queue.lastIndex, tint = actionTint)
-                                GaIconAction(Icons.Rounded.RemoveCircleOutline, uiText(language, "Remove", "移除"),
-                                    onClick = { onRemoveQueueItem(index) },
-                                    enabled = !locked && queue.size > 1, tint = actionTint)
+                            if (!editableQueue || slots.isNotEmpty()) {
+                                more()
+                            } else BoxWithConstraints {
+                                // The title has weight, so this is the space shared by the title and actions.
+                                val twoRows = maxWidth < GaControl.touchTarget * 4 + 112.dp * LocalDensity.current.fontScale
+                                val move: @Composable () -> Unit = {
+                                    GaIconAction(Icons.Rounded.KeyboardArrowUp, uiText(language, "Move up", "上移"),
+                                        onClick = { onMoveQueueItem(index, index - 1) },
+                                        enabled = !locked && index > 0, tint = actionTint)
+                                    GaIconAction(Icons.Rounded.KeyboardArrowDown, uiText(language, "Move down", "下移"),
+                                        onClick = { onMoveQueueItem(index, index + 1) },
+                                        enabled = !locked && index < queue.lastIndex, tint = actionTint)
+                                }
+                                val remove: @Composable () -> Unit = {
+                                    GaIconAction(Icons.Rounded.RemoveCircleOutline, uiText(language, "Remove", "移除"),
+                                        onClick = { onRemoveQueueItem(index) },
+                                        enabled = !locked && queue.size > 1, tint = actionTint)
+                                }
+                                Row {
+                                    if (twoRows) {
+                                        Column { move() }
+                                        Column { more(); remove() }
+                                    } else {
+                                        more()
+                                        move()
+                                        remove()
+                                    }
+                                }
                             }
                         }
                     }
@@ -2090,12 +2223,6 @@ private fun SyncedLyricsPanel(
     }
 }
 
-private fun queueDetails(file: MediaFile): String = buildList {
-    file.sourcePath.substringAfterLast('.', "").takeIf { it.isNotBlank() }?.uppercase()?.let(::add)
-    file.durationMs.takeIf { it > 0L }?.let { add(formatDuration(it)) }
-    file.sizeBytes.takeIf { it > 0L }?.let { add(formatBytes(it)) }
-}.joinToString("  •  ")
-
 @Composable
 internal fun QueueThumbnail(
     file: MediaFile,
@@ -2108,10 +2235,11 @@ private fun QueueCover(
     file: MediaFile,
     onLoadThumbnail: suspend (MediaFile) -> Bitmap?,
     modifier: Modifier,
+    current: Boolean = false,
     marker: @Composable () -> Unit = {},
 ) {
-    var thumbnail by remember(file.path, file.sizeBytes, file.modifiedMs, file.coverUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(file.path, file.sizeBytes, file.modifiedMs, file.coverUri) {
+    var thumbnail by remember(file.path, file.thumbnailRequestId) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(file.path, file.thumbnailRequestId) {
         // ListScrollBudget gates cache misses centrally, not RAM hits in each row.
         if (thumbnail != null) return@LaunchedEffect
         thumbnail = onLoadThumbnail(file)
@@ -2121,14 +2249,15 @@ private fun QueueCover(
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)),
         contentAlignment = Alignment.Center,
     ) {
-        if (thumbnail != null) {
+        val cover = remember(thumbnail) { thumbnail?.asImageBitmap() }
+        if (cover != null) {
             Image(
-                bitmap = thumbnail!!.asImageBitmap(),
+                bitmap = cover,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
+        } else if (!current) {
             Icon(
                 if (file.kind == MediaKind.VIDEO) Icons.Rounded.Movie else Icons.Rounded.MusicNote,
                 contentDescription = null,
@@ -2142,14 +2271,22 @@ private fun QueueCover(
 
 @Composable
 private fun QueueMeter(playing: Boolean, language: AppLanguage, isScrolling: () -> Boolean) {
-    val moving = playing && !LocalQuietQueue.current && !isScrolling()
-    val phase = if (moving) rememberInfiniteTransition(label = "current-track").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "meter",
-    ) else null
+    val moving = motionActive(playing && !LocalQuietQueue.current && !isScrolling())
+    var phase by remember { mutableFloatStateOf(0f) }
+    // Keep the last drawn height during a scroll. Resume from there, not from frame zero.
+    LaunchedEffect(moving) {
+        if (!moving) return@LaunchedEffect
+        var previous = withInfiniteAnimationFrameNanos { it }
+        while (true) {
+            val now = withInfiniteAnimationFrameNanos { it }
+            phase = (phase + (now - previous).coerceIn(0L, 64_000_000L) / 1_100_000_000f) % 1f
+            previous = now
+        }
+    }
     val status = if (playing) uiText(language, "Playing", "播放中") else uiText(language, "Paused", "已暫停")
     Canvas(Modifier.fillMaxSize().testTag("QUEUE_CURRENT_MARKER").semantics { stateDescription = status }) {
         drawRect(Color.Black.copy(alpha = 0.42f))
-        val t = (phase?.value ?: 0f) * 2 * kotlin.math.PI
+        val t = phase * 2 * kotlin.math.PI
         val bottom = center.y + 7.dp.toPx()
         for (i in 0..2) {
             val x = center.x + ((i - 1) * 6).dp.toPx()
@@ -2184,10 +2321,10 @@ private fun Timeline(playback: PlaybackUiState, onSeek: (Long) -> Unit) {
         inactiveColor = MaterialTheme.colorScheme.outlineVariant,
     )
     PracticeMarkers(playback)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        ScrubReadout(null, formatPlaybackTime(if (seeking) position.toLong() else playback.positionMs), seeking)
-        Text(formatDuration(playback.durationMs), style = MaterialTheme.typography.labelMedium)
-    }
+    TimelineReadouts(
+        formatPlaybackTime(if (seeking) position.toLong() else playback.positionMs),
+        formatDuration(playback.durationMs), seeking,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2199,6 +2336,7 @@ private fun WaveformTimeline(
     language: AppLanguage,
     loading: Boolean,
     artwork: Bitmap?,
+    compact: Boolean = false,
 ) {
     var seeking by remember(playback.currentPath) { mutableStateOf(false) }
     var seekFraction by remember(playback.currentPath) { mutableFloatStateOf(0f) }
@@ -2223,6 +2361,9 @@ private fun WaveformTimeline(
         }
     }
 
+    val waveformStatus = if (waveform != null) null
+        else if (loading) uiText(language, "Waveform is being prepared; seeking is ready", "正在準備波形，仍可拖曳播放位置")
+        else uiText(language, "Waveform unavailable; seeking still works", "無法讀取波形，仍可拖曳播放位置")
     val sliderState = remember(playback.currentPath) { SliderState(fraction) }
     sliderState.value = fraction
     Slider(
@@ -2241,7 +2382,8 @@ private fun WaveformTimeline(
                 seeking = false
             },
             enabled = hasDuration,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            modifier = Modifier.fillMaxWidth().height(if (compact) GaControl.touchTarget else 56.dp)
+                .semantics { if (compact && waveformStatus != null) contentDescription = waveformStatus },
             thumb = {
                 Box(
                     Modifier.width(4.dp).height(28.dp)
@@ -2255,28 +2397,23 @@ private fun WaveformTimeline(
         },
     )
     PracticeMarkers(playback)
-    if (waveform == null) Text(
-        if (loading) uiText(language, "Waveform is being prepared; seeking is ready", "正在準備波形，仍可拖曳播放位置")
-        else uiText(language, "Waveform unavailable; seeking still works", "無法讀取波形，仍可拖曳播放位置"),
-        style = MaterialTheme.typography.labelSmall, color = inactive,
-    )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        ScrubReadout(artwork,
-            formatPlaybackTime(
-                if (seeking && hasDuration) {
-                    (playback.durationMs.toDouble() * seekFraction).toLong()
-                } else {
-                    playback.positionMs
-                },
-            ),
-            seeking,
-        )
+    if (!compact && waveformStatus != null) {
         Text(
-            if (hasDuration) formatDuration(playback.durationMs) else uiText(language, "Loading duration…", "正在讀取長度…"),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (LocalDensity.current.fontScale <= 1.2f) waveformStatus
+            else if (loading) uiText(language, "Loading waveform", "波形載入中")
+            else uiText(language, "No waveform", "無波形"),
+            modifier = Modifier.clearAndSetSemantics { contentDescription = waveformStatus },
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+    TimelineReadouts(
+        formatPlaybackTime(
+            if (seeking && hasDuration) (playback.durationMs.toDouble() * seekFraction).toLong()
+            else playback.positionMs,
+        ),
+        if (hasDuration) formatDuration(playback.durationMs) else uiText(language, "Loading duration…", "正在讀取長度…"),
+        seeking, artwork,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2379,8 +2516,16 @@ internal fun PlayerBottomControls(
         playback.repeatMode == Player.REPEAT_MODE_ALL -> uiText(playback.appLanguage, "All", "全部")
         else -> uiText(playback.appLanguage, "Off", "關閉")
     }
+    val labelStyle = MaterialTheme.typography.labelSmall
+    val labelMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val showCycleLabel = remember(labelMeasurer, cycleLabel, labelStyle, density) {
+        val size = labelMeasurer.measure(cycleLabel, labelStyle, maxLines = 1).size
+        with(density) { size.width <= GaControl.touchTarget.roundToPx() &&
+            size.height <= (GaControl.touchTarget - GaControl.icon).roundToPx() }
+    }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp).playerControlSemantics()
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp).playerControlSemantics()
             .testTag("TRANSPORT_CONTROLS")
             .inspectElement("TRANSPORT_CONTROLS", "Repeat/random, previous, play/pause, next, and speed"),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -2390,6 +2535,7 @@ internal fun PlayerBottomControls(
                     onClick = onRepeat,
                     colors = actionColors,
                     modifier = Modifier.size(GaControl.touchTarget)
+                        .semantics { if (!showCycleLabel) stateDescription = cycleLabel }
                         .inspectElement(
                             "REPEAT_BUTTON",
                             if (playback.stackCount > 0) "Loop whole Stack: $cycleLabel" else cycleLabel,
@@ -2398,6 +2544,8 @@ internal fun PlayerBottomControls(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                         val stackLoop = stackTransportUsesLoopIcon(playback.stackCount)
                         val stackLoopOn = stackLoop && playback.repeatMode == Player.REPEAT_MODE_ALL
+                        val active = if (stackLoop) stackLoopOn else playback.shuffleEnabled ||
+                            playback.repeatMode != Player.REPEAT_MODE_OFF
                         Icon(
                             when {
                                 stackTransportUsesRepeatOneIcon(playback.stackCount, stackLoopOn) -> Icons.Rounded.RepeatOne
@@ -2412,9 +2560,15 @@ internal fun PlayerBottomControls(
                                 if (stackLoop) if (stackLoopOn) "循環" else "不循環" else "重複模式",
                             ),
                             Modifier.size(GaControl.icon).testTag("PLAYER_TRANSPORT_ICON"),
-                            tint = if (stackLoop && !stackLoopOn) accent.copy(alpha = .62f) else accent,
+                            tint = if (!active && (stackLoop || !showCycleLabel)) accent.copy(alpha = .72f) else accent,
                         )
-                        Text(cycleLabel, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (showCycleLabel) {
+                            Text(cycleLabel, style = labelStyle, maxLines = 1)
+                        } else {
+                            // Reserve the mark in both states so the repeat glyph never moves.
+                            Box(Modifier.padding(top = 3.dp).size(5.dp)
+                                .background(if (active) accent else Color.Transparent, CircleShape))
+                        }
                     }
                 }
         IconButton(onClick = onPrevious, enabled = playback.hasPrevious || (playback.stackCount == 0 && playback.positionMs > 4_000L),
@@ -2473,9 +2627,12 @@ internal fun PlayerBottomControls(
                 modifier = Modifier.testTag("SPEED_BUTTON").inspectElement("SPEED_BUTTON", speedLabel(playback.speed)),
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    SpeedDialIcon(playback.speed, accent, Modifier.size(GaControl.icon))
+                    if (density.fontScale < 1.5f) SpeedDialIcon(playback.speed, accent, Modifier.size(GaControl.icon))
                     Text(speedLabel(playback.speed), color = accent,
-                        style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                        style = labelStyle, maxLines = 1,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                            minFontSize = 8.sp, maxFontSize = labelStyle.fontSize,
+                        ))
                 }
             }
             DropdownMenu(speedMenuOpen, { speedMenuOpen = false }) {
@@ -2500,76 +2657,94 @@ private fun CurrentMediaHeader(
     headline: Boolean,
     onSearch: () -> Unit,
 ) {
-    var shareMenuOpen by remember { mutableStateOf(false) }
-    val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
-
-    Column(Modifier.fillMaxWidth()) {
-        // The primary keeps the ordinary Now Playing header. Stack context is
-        // represented only by the compact subordinate rows below it.
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(end = 4.dp)) {
-                Text(
-                    LocalPlayerTitles.current.playerTitle(playback.currentPath, mediaFile, playback.title),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth().testTag("CURRENT_MEDIA_TITLE").inspectElement("CURRENT_MEDIA_TITLE", playback.title)
-                        .padding(start = if (headline) 0.dp else 2.dp)
-                        .basicMarquee(iterations = 1, initialDelayMillis = 1_200),
-                )
-                val metadataLine = nowPlayingMetadataLine(mediaFile)
-                if (metadataLine.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        metadataLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().padding(start = if (headline) 0.dp else 2.dp),
-                    )
+    val metadataLine = nowPlayingMetadataLine(mediaFile)
+    val title: @Composable () -> Unit = {
+        Text(
+            LocalPlayerTitles.current.playerTitle(playback.currentPath, mediaFile, playback.title),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth().testTag("CURRENT_MEDIA_TITLE").inspectElement("CURRENT_MEDIA_TITLE", playback.title)
+                .padding(start = if (headline) 0.dp else 2.dp)
+                .basicMarquee(iterations = 1, initialDelayMillis = 1_200),
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        // At large text sizes put the actions next to the artist, not the title.
+        val splitTitle = LocalDensity.current.fontScale >= 1.4f && maxWidth < 440.dp
+        Column {
+            if (splitTitle) title()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 4.dp)) {
+                    if (!splitTitle) title()
+                    if (metadataLine.isNotBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            metadataLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(start = if (headline) 0.dp else 2.dp),
+                        )
+                    }
                 }
-            }
-            IconButton(
-                onClick = onToggleFavourite,
-                colors = actionColors,
-                modifier = Modifier.size(GaControl.touchTarget).inspectElement("FAVOURITE_BUTTON", "Stores the current file in the local Favorites list"),
-            ) {
-                Icon(
-                    if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    uiText(playback.appLanguage, if (isFavourite) "Remove from Favorites" else "Add to Favorites", if (isFavourite) "從我的最愛移除" else "加入我的最愛"),
-                    tint = MaterialTheme.colorScheme.secondary,
-                    modifier = Modifier.size(GaControl.icon).testTag("PLAYER_HEADER_ACTION_ICON"),
-                )
-            }
-            IconButton(onClick = onSearch, colors = actionColors, modifier = Modifier.size(GaControl.touchTarget).inspectElement("QUEUE_SEARCH_BUTTON", "Search the current list")) {
-                Icon(Icons.Rounded.Search, uiText(playback.appLanguage, "Search current queue", "搜尋目前播放佇列"), Modifier.size(GaControl.icon).testTag("PLAYER_HEADER_ACTION_ICON"))
-            }
-            Box {
-                IconButton(
-                    onClick = { shareMenuOpen = true },
-                    colors = actionColors,
-                    modifier = Modifier.size(GaControl.touchTarget).inspectElement("SHARE_BUTTON", "Choose the current file or an M3U8 queue"),
-                ) {
-                    Icon(Icons.Rounded.Share, uiText(playback.appLanguage, "Share", "分享"), Modifier.size(GaControl.icon).testTag("PLAYER_HEADER_ACTION_ICON"))
-                }
-                DropdownMenu(shareMenuOpen, { shareMenuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(uiText(playback.appLanguage, "Current media file", "目前媒體檔案")) },
-                        enabled = playback.currentPath != null,
-                        onClick = { shareMenuOpen = false; onShareCurrentMedia() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(uiText(playback.appLanguage, "Queue as M3U8", "將播放佇列分享為 M3U8")) },
-                        enabled = canShareQueue,
-                        onClick = { shareMenuOpen = false; onShareQueue() },
-                    )
-                }
+                CurrentMediaActions(playback, isFavourite, onToggleFavourite, onShareCurrentMedia,
+                    onShareQueue, canShareQueue, onSearch)
             }
         }
+    }
+}
 
+@Composable
+private fun CurrentMediaActions(
+    playback: PlaybackUiState,
+    isFavourite: Boolean,
+    onToggleFavourite: () -> Unit,
+    onShareCurrentMedia: () -> Unit,
+    onShareQueue: () -> Unit,
+    canShareQueue: Boolean,
+    onSearch: () -> Unit,
+) {
+    var shareMenuOpen by remember { mutableStateOf(false) }
+    val actionColors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.secondary)
+    IconButton(
+        onClick = onToggleFavourite,
+        colors = actionColors,
+        modifier = Modifier.size(GaControl.touchTarget).inspectElement("FAVOURITE_BUTTON", "Stores the current file in the local Favorites list"),
+    ) {
+        Icon(
+            if (isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+            uiText(playback.appLanguage, if (isFavourite) "Remove from Favorites" else "Add to Favorites", if (isFavourite) "從我的最愛移除" else "加入我的最愛"),
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(GaControl.icon).testTag("PLAYER_HEADER_ACTION_ICON"),
+        )
+    }
+    IconButton(onClick = onSearch, colors = actionColors, modifier = Modifier.size(GaControl.touchTarget).inspectElement("QUEUE_SEARCH_BUTTON", "Search the current list")) {
+        Icon(Icons.Rounded.Search, uiText(playback.appLanguage, "Search current queue", "搜尋目前播放佇列"), Modifier.size(GaControl.icon).testTag("PLAYER_HEADER_ACTION_ICON"))
+    }
+    Box {
+        IconButton(
+            onClick = { shareMenuOpen = true },
+            colors = actionColors,
+            modifier = Modifier.size(GaControl.touchTarget).inspectElement("SHARE_BUTTON", "Choose the current file or an M3U8 queue"),
+        ) {
+            Icon(Icons.Rounded.Share, uiText(playback.appLanguage, "Share", "分享"), Modifier.size(GaControl.icon).testTag("PLAYER_HEADER_ACTION_ICON"))
+        }
+        DropdownMenu(shareMenuOpen, { shareMenuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text(uiText(playback.appLanguage, "Current media file", "目前媒體檔案")) },
+                enabled = playback.currentPath != null,
+                onClick = { shareMenuOpen = false; onShareCurrentMedia() },
+            )
+            DropdownMenuItem(
+                text = { Text(uiText(playback.appLanguage, "Queue as M3U8", "將播放佇列分享為 M3U8")) },
+                enabled = canShareQueue,
+                onClick = { shareMenuOpen = false; onShareQueue() },
+            )
+        }
     }
 }
 
@@ -2765,12 +2940,17 @@ internal fun NowPlayingTopBar(
         // Round the combined inset once. At 420dpi, independently rounded
         // 12dp + 4dp pads steal two pixels from six exact 48dp targets.
         val hasPullHandle = reservePullHandle && !fullscreen
-        val outerPadding = if (hasPullHandle) GaSpacing.sm else GaSpacing.md
+        val touchPx = with(density) { GaControl.touchTarget.roundToPx() }
+        val handlePx = with(density) { com.local.listentomusic.playback.EXPANDED_PULL_HANDLE_WIDTH_DP.dp.roundToPx() }
+        // At 360 dp the six targets and grip fit exactly. Spend only spare pixels on padding.
+        val outerPadding = if (hasPullHandle) with(density) {
+            val available = constraints.maxWidth - handlePx - 6 * touchPx
+            if (available >= 0) minOf(GaSpacing.sm, (available / 2).toDp()) else GaSpacing.sm
+        } else GaSpacing.md
         val outerPx = with(density) { outerPadding.roundToPx() }
-        val insetPx = with(density) { (if (hasPullHandle) GaSpacing.sm else GaSpacing.lg).roundToPx() }
+        val insetPx = if (hasPullHandle) outerPx else with(density) { GaSpacing.lg.roundToPx() }
         val innerPadding = with(density) { (insetPx - outerPx).toDp() }
-        val slots = toolbarAvailableSlots(constraints.maxWidth,
-            with(density) { GaControl.touchTarget.roundToPx() }, insetPx * 2)
+        val slots = toolbarAvailableSlots(constraints.maxWidth, touchPx, insetPx * 2)
         val canToggleFrame = frameMode != null && onToggleFrameMode != null
         val hasSpeed = fullscreen && onSpeed != null
         val extraSlots = (if (hasSpeed) 1 else 0) + (if (onTracks != null) 1 else 0)
@@ -2865,7 +3045,7 @@ internal fun NowPlayingTopBar(
         }
         val frameModeButton: @Composable () -> Unit = {
             if (canToggleFrame) PlayerToolbarAction(
-                onClick = onToggleFrameMode!!,
+                onClick = onToggleFrameMode,
                 glyph = if (frameMode == FullscreenFrameMode.FIT) Icons.Rounded.Crop
                     else Icons.Rounded.AspectRatio,
                 description = if (frameMode == FullscreenFrameMode.FIT)
@@ -2951,39 +3131,30 @@ internal fun NowPlayingTopBar(
         if (hasPullHandle) {
             val left = listOf(floatingLauncherButton, homeButton, floatingModeButton)
             val right = listOf(lockSlot, fullscreenButton, closeButton)
-            val touchPx = with(density) { GaControl.touchTarget.roundToPx() }
-            val handlePx = with(density) { com.local.listentomusic.playback.EXPANDED_PULL_HANDLE_WIDTH_DP.dp.roundToPx() }
-            // The actual drag gesture occupies the centered 72dp lane through
-            // the first 52dp of this toolbar. Keep all 48dp actions outside it.
-            // Distribute each three-action side symmetrically; six perfectly
-            // uniform centers would overlap the pull gesture on phone widths.
+            // Keep a clear center lane, even when each side wraps independently.
+            // Allow a taller center label at large font scales, without shrinking its target.
             if (constraints.maxWidth < insetPx * 2 + touchPx * 2 + handlePx) {
                 Column(chrome, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().height(rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = rowHeight).testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),
+                        contentAlignment = Alignment.TopCenter) {
                         LocalToolbarCenter.current()
                     }
                     (left + right).forEach { it() }
                 }
             } else {
-                val gapPx = handlePx
-                val perSide = ((constraints.maxWidth - insetPx * 2 - gapPx) / 2 / touchPx).coerceIn(1, 3)
-                Row(chrome, verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f)) {
-                        left.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
-                        }
-                    }
-                    Box(Modifier.width(with(density) { gapPx.toDp() })
-                        .height(rowHeight * ((3 + perSide - 1) / perSide)).testTag("EXPANDED_TOOLBAR_HANDLE_GAP")) {
+                val perSide = ((constraints.maxWidth - insetPx * 2 - handlePx) / 2 / touchPx).coerceIn(1, 3)
+                val rows = (left.size + perSide - 1) / perSide
+                Row(chrome, verticalAlignment = Alignment.CenterVertically) {
+                    ToolbarSide(left, perSide)
+                    Box(
+                        Modifier.width(with(density) { handlePx.toDp() })
+                            .heightIn(min = with(density) { (touchPx * rows).toDp() })
+                            .testTag("EXPANDED_TOOLBAR_HANDLE_GAP"),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
                         LocalToolbarCenter.current()
                     }
-                    Column(Modifier.weight(1f)) {
-                        right.chunked(perSide).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(rowHeight), verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceEvenly) { row.forEach { it() } }
-                        }
-                    }
+                    ToolbarSide(right, perSide)
                 }
             }
         } else if (compact) {
@@ -3030,6 +3201,19 @@ internal fun NowPlayingTopBar(
                 fullscreenButton()
                 closeButton()
             }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.ToolbarSide(actions: List<@Composable () -> Unit>, perRow: Int) {
+    Column(Modifier.weight(1f)) {
+        actions.chunked(perRow).forEach { row ->
+            Row(
+                Modifier.fillMaxWidth().height(GaControl.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) { row.forEach { it() } }
         }
     }
 }

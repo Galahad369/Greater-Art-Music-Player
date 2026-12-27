@@ -360,138 +360,147 @@ fun GreaterArtApp(
                         val preview = remember(library.query, settings.activePlaylistId, settings.scopedMediaTreeUri) {
                             mutableStateOf(false)
                         }
+                        val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+                        val wideMixer = with(androidx.compose.ui.platform.LocalDensity.current) {
+                            window.width.toDp() >= 480.dp && window.height.toDp() < 480.dp
+                        }
+                        val tabs: @Composable () -> Unit = {
+                            LibraryFamilyNavigationBar(
+                                currentPage = libraryPager.currentPage,
+                                pageOffsetFraction = libraryPager.currentPageOffsetFraction,
+                                language = settings.appLanguage,
+                                onPage = { page -> navigationScope.launch { libraryPager.animateScrollToPage(page) } },
+                                inline = wideMixer,
+                            )
+                        }
                         LibraryTopBar(appName, library, settings, playHistory, viewModel::rescan,
                             viewModel::setPlayHistoryEnabled, viewModel::clearPlayHistory,
                             viewModel::setSortMode, { screen = Screen.SETTINGS },
-                            visibleCount = if (preview.value && libraryPager.currentPage == 1) fullLibrary.size else library.files.size)
-                        LibraryFamilyNavigationBar(
-                            currentPage = libraryPager.currentPage,
-                            pageOffsetFraction = libraryPager.currentPageOffsetFraction,
-                            language = settings.appLanguage,
-                            onPage = { page -> navigationScope.launch { libraryPager.animateScrollToPage(page) } },
+                            visibleCount = if (preview.value && libraryPager.currentPage == 1) fullLibrary.size else library.files.size,
+                            fullLibrary = fullLibrary,
+                            navigation = if (wideMixer) tabs else null,
                         )
+                        if (!wideMixer) tabs()
                         HorizontalPager(
                             state = libraryPager,
                             modifier = Modifier.fillMaxWidth().weight(1f),
                             key = { when (it) { 0 -> "STACK"; 2 -> "NODES"; else -> "LIBRARY" } },
                         ) { page ->
-                                                                            if (page == 0) {
-                                                                                StackScreen(
-                                                                                    files = fullLibrary,
-                                                                                    language = settings.appLanguage,
-                                                                                    contentPadding = PaddingValues(0.dp),
-                                                                                    nowPlayingPath = playback.currentPath,
-                                                                                    playHistory = playHistory,
-                                                                                    onLoadThumbnail = viewModel::loadThumbnail,
-                                                                                    savedStacks = settings.savedStacks,
-                                                                                    onSaveStack = viewModel::saveStack,
-                                                                                    onDeleteStack = viewModel::deleteStack,
-                                                                                    onLocateStackFile = viewModel::locateStackFile,
-                                                                                    onStartStack = viewModel::startStack,
-                                                                                    onOpenPlayer = openNowPlayingOverlay,
-                                                                                )
-                                                                            } else if (page == 2) {
-                                                                                NodesScreen(
-                                                                                    graph = graph,
-                                                                                    loading = graphLoading,
-                                                                                    error = graphError,
-                                                                                    currentPath = playback.currentPath,
-                                                                                    contentPadding = PaddingValues(0.dp),
-                                                                                    onRetry = viewModel::requestGraph,
-                                                                                    onPlay = viewModel::playGraphNode,
-                                                                                    options = settings.graphOptions,
-                                                                                    onOptions = viewModel::setGraphOptions,
-                                                                                    language = settings.appLanguage,
-                                                                                )
-                                                                            } else {
-                        LibraryScreen(
-                        fullLibrary = fullLibrary,
-                        previewState = preview,
-                        appName = appName,
-                        showTopBar = false,
-                        onThumbnailViewport = viewModel::thumbnailViewport,
-                        onPeekThumbnail = viewModel::peekThumbnail,
-                        state = library,
-                        preferences = settings,
-                        playHistory = playHistory,
-                        currentPath = playback.currentPath,
-                        isPlaying = playback.isPlaying,
-                        // The outer Scaffold's bottom inset is the mini-player height.
-                        // Applying it to the whole Library created a permanent dead band.
-                        // The list now draws behind the player and keeps only a scroll-end inset.
-                        contentPadding = PaddingValues(0.dp),
-                        onChooseScopedFolder = {
-                            val initialDocument = settings.scopedMediaTreeUri?.toUri()?.let { tree ->
-                                // The picker accepts a document or provider root URI, not a bare tree grant.
-                                runCatching {
-                                    DocumentsContract.buildDocumentUri(requireNotNull(tree.authority),
-                                        DocumentsContract.getTreeDocumentId(tree))
-                                }.getOrNull()
+                            if (page == 0) {
+                                StackScreen(
+                                    wideMixer = wideMixer,
+                                    files = fullLibrary,
+                                    language = settings.appLanguage,
+                                    contentPadding = PaddingValues(0.dp),
+                                    nowPlayingPath = playback.currentPath,
+                                    playHistory = playHistory,
+                                    onLoadThumbnail = viewModel::loadThumbnail,
+                                    savedStacks = settings.savedStacks,
+                                    onSaveStack = viewModel::saveStack,
+                                    onDeleteStack = viewModel::deleteStack,
+                                    onLocateStackFile = viewModel::locateStackFile,
+                                    onStartStack = viewModel::startStack,
+                                    onOpenPlayer = openNowPlayingOverlay,
+                                )
+                            } else if (page == 2) {
+                                NodesScreen(
+                                    graph = graph,
+                                    loading = graphLoading,
+                                    error = graphError,
+                                    currentPath = playback.currentPath,
+                                    contentPadding = PaddingValues(0.dp),
+                                    onRetry = viewModel::requestGraph,
+                                    onPlay = viewModel::playGraphNode,
+                                    options = settings.graphOptions,
+                                    onOptions = viewModel::setGraphOptions,
+                                    language = settings.appLanguage,
+                                )
+                            } else {
+                                LibraryScreen(
+                                    fullLibrary = fullLibrary,
+                                    previewState = preview,
+                                    appName = appName,
+                                    showTopBar = false,
+                                    onThumbnailViewport = viewModel::thumbnailViewport,
+                                    onPeekThumbnail = viewModel::peekThumbnail,
+                                    state = library,
+                                    preferences = settings,
+                                    playHistory = playHistory,
+                                    currentPath = playback.currentPath,
+                                    isPlaying = playback.isPlaying,
+                                    contentPadding = PaddingValues(0.dp),
+                                    onChooseScopedFolder = {
+                                        val initialDocument = settings.scopedMediaTreeUri?.toUri()?.let { tree ->
+                                            // The picker accepts a document or provider root URI, not a bare tree grant.
+                                            runCatching {
+                                                DocumentsContract.buildDocumentUri(requireNotNull(tree.authority),
+                                                    DocumentsContract.getTreeDocumentId(tree))
+                                            }.getOrNull()
+                                        }
+                                        scopedTreePicker.launch(initialDocument)
+                                    },
+                                    onRefresh = viewModel::rescan,
+                                    onPlayHistoryEnabled = viewModel::setPlayHistoryEnabled,
+                                    onClearPlayHistory = viewModel::clearPlayHistory,
+                                    onQueryChange = viewModel::setQuery,
+                                    onSortChange = viewModel::setSortMode,
+                                    onMoveItem = viewModel::moveCustomItem,
+                                    onSelectPlaylist = viewModel::setActivePlaylist,
+                                    onCreatePlaylist = viewModel::createPlaylist,
+                                    onCreatePlaylistAndSeed = viewModel::createPlaylistAndSeed,
+                                    onPlayPlaylist = viewModel::playPlaylist,
+                                    onAddToPlaylist = viewModel::addToPlaylist,
+                                    onRemoveFromPlaylist = viewModel::removeFromActivePlaylist,
+                                    onDeletePlaylist = viewModel::deletePlaylist,
+                                    onDeleteFile = viewModel::deleteMediaFile,
+                                    onRequestScopedDelete = { file -> ScopedDeleteActivity.start(context, viewModel, file) },
+                                    onShareMedia = { file ->
+                                        navigationScope.launch {
+                                            AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
+                                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案"), android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    onShareCurrentList = {
+                                        navigationScope.launch {
+                                            val label = when (settings.activePlaylistId) {
+                                                com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID -> uiText(settings.appLanguage, "Favorites", "我的最愛")
+                                                else -> settings.playlists.firstOrNull { it.id == settings.activePlaylistId }?.name
+                                                    ?: uiText(settings.appLanguage, "Current Library list", "目前音樂庫清單")
+                                            }
+                                            AndroidShare.list(context, label, library.files, uiText(settings.appLanguage, "Share current Library list", "分享目前音樂庫清單")).onFailure {
+                                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this list", "無法分享此清單"), android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    onShareSelectedFiles = { files ->
+                                        navigationScope.launch {
+                                            AndroidShare.mediaFiles(context, files, uiText(settings.appLanguage, "Share files", "分享檔案")).onFailure {
+                                                android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share these files", "無法分享這些檔案"), android.widget.Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    onToggleFavourite = viewModel::toggleFavourite,
+                                    onLoadThumbnail = viewModel::loadThumbnail,
+                                    onOpenSettings = { screen = Screen.SETTINGS },
+                                    onStackTogether = { files ->
+                                        val started = viewModel.startStack(com.local.listentomusic.playback.StackSession(
+                                            slots = files.map { com.local.listentomusic.playback.StackSlot(it) },
+                                            primaryPath = files.firstOrNull()?.path,
+                                            loopEnabled = com.local.listentomusic.playback.STACK_LOOP_DEFAULT,
+                                        ))
+                                        if (started) navigationScope.launch { libraryPager.animateScrollToPage(0) }
+                                        started
+                                    },
+                                    onEditDisplay = { editDisplay = it },
+                                    onCreateRule = { createRule = true },
+                                    onAddSelected = viewModel::addAllToPlaylist,
+                                    onCreateSelected = viewModel::createSelectionPlaylist,
+                                    onPlay = viewModel::playLibraryItem,
+                                    onPlayChoice = viewModel::playLibraryChoice,
+                                    onReadBrowseTags = viewModel::setBrowsingTags,
+                                )
                             }
-                            scopedTreePicker.launch(initialDocument)
-                        },
-                        onRefresh = viewModel::rescan,
-                        onPlayHistoryEnabled = viewModel::setPlayHistoryEnabled,
-                        onClearPlayHistory = viewModel::clearPlayHistory,
-                        onQueryChange = viewModel::setQuery,
-                        onSortChange = viewModel::setSortMode,
-                        onMoveItem = viewModel::moveCustomItem,
-                        onSelectPlaylist = viewModel::setActivePlaylist,
-                        onCreatePlaylist = viewModel::createPlaylist,
-                        onCreatePlaylistAndSeed = viewModel::createPlaylistAndSeed,
-                        onPlayPlaylist = viewModel::playPlaylist,
-                        onAddToPlaylist = viewModel::addToPlaylist,
-                        onRemoveFromPlaylist = viewModel::removeFromActivePlaylist,
-                        onDeletePlaylist = viewModel::deletePlaylist,
-                        onDeleteFile = viewModel::deleteMediaFile,
-                        onRequestScopedDelete = { file -> ScopedDeleteActivity.start(context, viewModel, file) },
-                        onShareMedia = { file ->
-                            navigationScope.launch {
-                                AndroidShare.media(context, file, uiText(settings.appLanguage, "Share media file", "分享媒體檔案")).onFailure {
-                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this file", "無法分享此檔案"), android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        },
-                        onShareCurrentList = {
-                            navigationScope.launch {
-                                val label = when (settings.activePlaylistId) {
-                                    com.local.listentomusic.data.FAVOURITES_PLAYLIST_ID -> uiText(settings.appLanguage, "Favorites", "我的最愛")
-                                    else -> settings.playlists.firstOrNull { it.id == settings.activePlaylistId }?.name
-                                        ?: uiText(settings.appLanguage, "Current Library list", "目前音樂庫清單")
-                                }
-                                AndroidShare.list(context, label, library.files, uiText(settings.appLanguage, "Share current Library list", "分享目前音樂庫清單")).onFailure {
-                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share this list", "無法分享此清單"), android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        },
-                        onShareSelectedFiles = { files ->
-                            navigationScope.launch {
-                                AndroidShare.mediaFiles(context, files, uiText(settings.appLanguage, "Share files", "分享檔案")).onFailure {
-                                    android.widget.Toast.makeText(context, uiText(settings.appLanguage, "Could not share these files", "無法分享這些檔案"), android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        },
-                        onToggleFavourite = viewModel::toggleFavourite,
-                        onLoadThumbnail = viewModel::loadThumbnail,
-                        onOpenSettings = { screen = Screen.SETTINGS },
-                        onStackTogether = { files ->
-                            val started = viewModel.startStack(com.local.listentomusic.playback.StackSession(
-                                slots = files.map { com.local.listentomusic.playback.StackSlot(it) },
-                                primaryPath = files.firstOrNull()?.path,
-                                loopEnabled = com.local.listentomusic.playback.STACK_LOOP_DEFAULT,
-                            ))
-                            if (started) navigationScope.launch { libraryPager.animateScrollToPage(0) }
-                            started
-                        },
-                        onEditDisplay = { editDisplay = it },
-                        onCreateRule = { createRule = true },
-                        onAddSelected = viewModel::addAllToPlaylist,
-                        onCreateSelected = viewModel::createSelectionPlaylist,
-                        onPlay = viewModel::playLibraryItem,
-                        onPlayChoice = viewModel::playLibraryChoice,
-                        onReadBrowseTags = viewModel::setBrowsingTags,
-                    )
-                                                                            }
                         }
                     }
                 }

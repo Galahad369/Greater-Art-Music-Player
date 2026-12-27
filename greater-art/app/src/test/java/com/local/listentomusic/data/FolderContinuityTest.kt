@@ -3,6 +3,7 @@ package com.local.listentomusic.data
 import com.local.listentomusic.model.MediaFile
 import com.local.listentomusic.model.LocalOverride
 import com.local.listentomusic.model.playerTitle
+import com.local.listentomusic.model.queueCoverFile
 import com.local.listentomusic.model.MediaKind
 import com.local.listentomusic.model.RecordingResume
 import com.local.listentomusic.model.mediaTitle
@@ -11,6 +12,33 @@ import com.local.listentomusic.model.mediaLeaf
 import org.junit.Test
 
 class FolderContinuityTest {
+    @Test fun restoredQueueCoverFollowsOnlyTheExactSavedIdWithoutChangingTheQueue() {
+        val id = stableDocumentKey(EXTERNAL_STORAGE_AUTHORITY, "primary:Music/Album/clip.wav")
+        val otherId = stableDocumentKey(EXTERNAL_STORAGE_AUTHORITY, "primary:Music/Other/clip.wav")
+        val file = MediaFile(id, "clip.wav", 1000, 1, 1, MediaKind.AUDIO,
+            sourcePath = "content://test/tree/Album/document/Album%2Fclip.wav")
+        val sibling = file.copy(path = otherId, sourcePath = "content://test/tree/Other/document/Other%2Fclip.wav")
+        val queue = listOf(file, sibling, file)
+        val edit = LocalOverride("演奏 Vol.2.wav", "content://covers/green")
+        val saved = mapOf(id to edit, file.sourcePath to LocalOverride("Wrong", "content://covers/wrong"))
+
+        val first = saved.queueCoverFile(queue.first())
+        check(first == file.copy(coverUri = edit.coverUri))
+        check(saved.playerTitle(id, file, file.name) == edit.title)
+        check(saved.queueCoverFile(first) === first)
+        check(saved.queueCoverFile(sibling) === sibling)
+        check(saved.playerTitle(otherId, sibling, sibling.name) == "clip")
+
+        val replaced = mapOf(id to edit.copy(coverUri = "content://covers/blue")).queueCoverFile(queue.last())
+        check(replaced.coverUri == "content://covers/blue" && replaced.thumbnailRequestId != first.thumbnailRequestId)
+        val titleOnly = mapOf(id to LocalOverride(edit.title))
+        check(titleOnly.queueCoverFile(replaced) == file)
+        check(titleOnly.queueCoverFile(file) === file)
+        val removed = emptyMap<String, LocalOverride>()
+        check(removed.queueCoverFile(first) == file && removed.queueCoverFile(file) === file)
+        check(queue.map { it.path } == listOf(id, otherId, id) && queue.all { it.coverUri.isEmpty() })
+    }
+
     @Test fun sessionTitleUsesOnlyTheExactEditedFile() {
         val path = "content://test/tree/A/document/A%2Fclip.mp4"
         val other = "content://test/tree/B/document/B%2Fclip.mp4"

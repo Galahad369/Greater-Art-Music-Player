@@ -1513,6 +1513,8 @@ class MainViewModel internal constructor(
                 !MediaScanner.isInsideTarget(candidate) -> "Safety check blocked deletion outside Download."
                 candidate.exists() && !candidate.isFile -> "The selected item is not a file. Nothing was deleted."
                 !candidate.exists() -> null
+                file.modifiedMs <= 0L || candidate.length() != file.sizeBytes || candidate.lastModified() != file.modifiedMs ->
+                    "This file changed or could not be verified. Scan again and check the file before deleting it."
                 !candidate.delete() -> "Android refused to delete the file. Check file access and try again."
                 else -> null
             }

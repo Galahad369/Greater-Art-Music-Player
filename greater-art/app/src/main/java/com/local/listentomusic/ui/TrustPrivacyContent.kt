@@ -72,46 +72,52 @@ internal fun TrustPrivacyContent(
             catch (_: SecurityException) { null }
         }
     }
-    Column(Modifier.fillMaxWidth().padding(GaSpacing.lg).inspectElement("TRUST_PRIVACY", "Installed build identity, permissions and private diagnostic controls"),
-        verticalArrangement = Arrangement.spacedBy(GaSpacing.md)) {
-        Text(copy(TrustCopy.TITLE), style = MaterialTheme.typography.titleLarge)
-        val installed = snapshot
-        if (installed == null) Text(copy(TrustCopy.UNAVAILABLE))
-        else {
-            TrustDetail(copy(TrustCopy.BUILD), "${installed.version} / ${installed.code} · ${copy(if (installed.debuggable) TrustCopy.DEBUG else TrustCopy.OPTIMIZED)}")
-            Text(copy(if (installed.compatibilityIdentity) TrustCopy.COMPATIBILITY else TrustCopy.UNVERIFIED), style = MaterialTheme.typography.bodySmall)
-            SelectionContainer { TrustDetail(copy(TrustCopy.CERTIFICATE), installed.certificateSha256.joinToString("\n").ifEmpty { "—" }) }
-            TrustDetail(copy(TrustCopy.NETWORK), copy(if (installed.internetDeclared) TrustCopy.INTERNET_PRESENT else TrustCopy.NO_INTERNET))
-            TrustDetail(copy(TrustCopy.ACCESS), if (installed.legacyStorageReadGranted != null)
-                "${copy(TrustCopy.LEGACY_READ)} · ${copy(if (installed.legacyStorageReadGranted) TrustCopy.GRANTED else TrustCopy.DENIED)}"
-                else if (installed.broadAccessDeclared)
-                "${copy(TrustCopy.BROAD)} · ${copy(if (installed.broadAccessGranted) TrustCopy.GRANTED else TrustCopy.DENIED)}"
-                else copy(TrustCopy.DENIED))
-            TrustDetail(copy(TrustCopy.FOLDER), if (preferences.scopedMediaTreeUri == null)
-                if (com.local.listentomusic.BuildConfig.FOLDER_ONLY) scopedChooseFolderLabel(language) else copy(TrustCopy.NO_FOLDER)
-                else copy(if (installed.selectedFolderGrantPresent) TrustCopy.GRANTED else TrustCopy.DENIED))
-            TrustDetail(copy(TrustCopy.OVERLAY), copy(if (installed.overlayGranted) TrustCopy.GRANTED else TrustCopy.DENIED))
+    val spacing = Arrangement.spacedBy(GaSpacing.md)
+    Column(Modifier.fillMaxWidth().padding(vertical = GaSpacing.lg).inspectElement("TRUST_PRIVACY", "Installed build identity, permissions and private diagnostic controls"),
+        verticalArrangement = spacing) {
+        Column(Modifier.padding(horizontal = GaSpacing.lg), verticalArrangement = spacing) {
+            Text(copy(TrustCopy.TITLE), style = MaterialTheme.typography.titleLarge)
+            val installed = snapshot
+            if (installed == null) Text(copy(TrustCopy.UNAVAILABLE))
+            else {
+                TrustDetail(copy(TrustCopy.BUILD), "${installed.version} / ${installed.code} · ${copy(if (installed.debuggable) TrustCopy.DEBUG else TrustCopy.OPTIMIZED)}")
+                Text(copy(if (installed.compatibilityIdentity) TrustCopy.COMPATIBILITY else TrustCopy.UNVERIFIED), style = MaterialTheme.typography.bodySmall)
+                SelectionContainer { TrustDetail(copy(TrustCopy.CERTIFICATE), installed.certificateSha256.joinToString("\n").ifEmpty { "—" }) }
+                TrustDetail(copy(TrustCopy.NETWORK), copy(if (installed.internetDeclared) TrustCopy.INTERNET_PRESENT else TrustCopy.NO_INTERNET))
+                TrustDetail(copy(TrustCopy.ACCESS), if (installed.legacyStorageReadGranted != null)
+                    "${copy(TrustCopy.LEGACY_READ)} · ${copy(if (installed.legacyStorageReadGranted) TrustCopy.GRANTED else TrustCopy.DENIED)}"
+                    else if (installed.broadAccessDeclared)
+                    "${copy(TrustCopy.BROAD)} · ${copy(if (installed.broadAccessGranted) TrustCopy.GRANTED else TrustCopy.DENIED)}"
+                    else copy(TrustCopy.DENIED))
+                TrustDetail(copy(TrustCopy.FOLDER), if (preferences.scopedMediaTreeUri == null)
+                    if (com.local.listentomusic.BuildConfig.FOLDER_ONLY) scopedChooseFolderLabel(language) else copy(TrustCopy.NO_FOLDER)
+                    else copy(if (installed.selectedFolderGrantPresent) TrustCopy.GRANTED else TrustCopy.DENIED))
+                TrustDetail(copy(TrustCopy.OVERLAY), copy(if (installed.overlayGranted) TrustCopy.GRANTED else TrustCopy.DENIED))
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
+                OutlinedButton(onClick = {
+                    try { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
+                    catch (_: ActivityNotFoundException) { status = TrustCopy.FAILED }
+                    catch (_: SecurityException) { status = TrustCopy.FAILED }
+                }) { Text(copy(TrustCopy.PERMISSIONS)) }
+                TextButton(onClick = onFolders) { Text(copy(TrustCopy.FOLDERS)) }
+            }
+            Text(copy(TrustCopy.STORAGE), style = MaterialTheme.typography.bodySmall)
+            GaDivider()
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
-            OutlinedButton(onClick = {
-                try { context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) }
-                catch (_: ActivityNotFoundException) { status = TrustCopy.FAILED }
-                catch (_: SecurityException) { status = TrustCopy.FAILED }
-            }) { Text(copy(TrustCopy.PERMISSIONS)) }
-            TextButton(onClick = onFolders) { Text(copy(TrustCopy.FOLDERS)) }
-        }
-        Text(copy(TrustCopy.STORAGE), style = MaterialTheme.typography.bodySmall)
-        GaDivider()
+        // This row already supplies the same inset as other Settings switches.
         SwitchSetting(copy(TrustCopy.HISTORY), copy(TrustCopy.HISTORY_NOTE), preferences.playHistoryEnabled, onHistoryEnabled)
-        if (onClearHistory != null) TextButton(onClick = { clearHistory = true }) { Text(copy(TrustCopy.CLEAR_HISTORY)) }
-        Text(copy(TrustCopy.DIAGNOSTICS), fontWeight = FontWeight.SemiBold)
-        Text(copy(TrustCopy.DIAGNOSTICS_NOTE), style = MaterialTheme.typography.bodySmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
-            OutlinedButton(enabled = !busy, onClick = { report = previewReport() }) { Text(copy(TrustCopy.PREVIEW)) }
-            TextButton(enabled = !busy, onClick = { clearReport = true }) { Text(copy(TrustCopy.CLEAR)) }
+        Column(Modifier.padding(horizontal = GaSpacing.lg), verticalArrangement = spacing) {
+            if (onClearHistory != null) TextButton(onClick = { clearHistory = true }) { Text(copy(TrustCopy.CLEAR_HISTORY)) }
+            Text(copy(TrustCopy.DIAGNOSTICS), fontWeight = FontWeight.SemiBold)
+            Text(copy(TrustCopy.DIAGNOSTICS_NOTE), style = MaterialTheme.typography.bodySmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(GaSpacing.sm)) {
+                OutlinedButton(enabled = !busy, onClick = { report = previewReport() }) { Text(copy(TrustCopy.PREVIEW)) }
+                TextButton(enabled = !busy, onClick = { clearReport = true }) { Text(copy(TrustCopy.CLEAR)) }
+            }
+            status?.let { Text(copy(it), style = MaterialTheme.typography.bodySmall) }
+            Text(copy(TrustCopy.LIMITS), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        status?.let { Text(copy(it), style = MaterialTheme.typography.bodySmall) }
-        Text(copy(TrustCopy.LIMITS), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     report?.let { text ->
         AlertDialog(onDismissRequest = { report = null }, title = { Text(copy(TrustCopy.PREVIEW)) },
