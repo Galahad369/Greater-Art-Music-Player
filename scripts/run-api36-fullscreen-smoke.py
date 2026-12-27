@@ -19,7 +19,7 @@ CLASSES = (
     ("FullscreenToolbarTest", 4),
     ("SettingsClarityTest", 5),
     ("LibraryLocateSelectionTest", 12),
-    ("SettingsNavigationTest", 1),
+    ("SettingsNavigationTest", 2),
     ("LibraryDockMenuTest", 1),
 )
 PACKAGE = "com.local.listentomusic.ui."

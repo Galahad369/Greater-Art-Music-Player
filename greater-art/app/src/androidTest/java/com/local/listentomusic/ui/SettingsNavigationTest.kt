@@ -6,8 +6,11 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.local.listentomusic.MainActivity
+import com.local.listentomusic.data.AppBackgroundMode
 import com.local.listentomusic.data.AppLanguage
 import com.local.listentomusic.data.AppPreferences
+import com.local.listentomusic.data.BackgroundScaleMode
+import com.local.listentomusic.data.LibraryRowSize
 import com.local.listentomusic.data.ThemeMode
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -71,6 +74,93 @@ class SettingsNavigationTest {
             main.close()
             preferences.setAppLanguage(old.appLanguage)
             preferences.setThemeMode(old.themeMode)
+        }
+    }
+
+    @Test fun rowMiniAndBackgroundChoicesSurviveReopeningIndependently(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = AppPreferences(context)
+        val old = preferences.current()
+        fun row(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        fun choose(label: String, option: String) {
+            row(label).performClick()
+            compose.onNode(hasText(option) and isNotSelected()).assertIsDisplayed().performClick()
+        }
+        fun back() { compose.onNodeWithContentDescription("Back").performClick() }
+        fun verifyChoices() {
+            row("Playback").performClick()
+            row("ReplayGain").assertIsOn()
+            row("Mini window size").assert(hasText("Medium"))
+            back()
+            row("Library & lists").performClick()
+            row("Library row size").assert(hasText("Large"))
+            row("Show thumbnails").assertIsOff()
+            row("Show file details").assertIsOn()
+            back()
+            row("Background").performClick()
+            row("App background").assert(hasText("Liquid metal"))
+            row("Background fit").assert(hasText("Fit"))
+            compose.onNodeWithText("Background dimming").assertDoesNotExist()
+            back()
+            row("Language & appearance").performClick()
+            row("Theme").assert(hasText("System"))
+            back()
+        }
+
+        try {
+            preferences.setAppLanguage(AppLanguage.ENGLISH)
+            preferences.setThemeMode(ThemeMode.DARK)
+            preferences.setLibraryRowSize(LibraryRowSize.SMALL)
+            preferences.setMiniWindowSize(LibraryRowSize.SMALL)
+            preferences.setReplayGainEnabled(false)
+            preferences.setShowThumbnails(true)
+            preferences.setShowFileDetails(false)
+            preferences.setBackgroundMode(AppBackgroundMode.CURRENT_VIDEO)
+            preferences.setBackgroundScaleMode(BackgroundScaleMode.CROP)
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+                compose.onNodeWithContentDescription("Settings").performClick()
+                row("Playback").performClick()
+                row("ReplayGain").assertIsOff().performClick()
+                choose("Mini window size", "Medium")
+                back()
+                row("Library & lists").performClick()
+                row("Library row size").assert(hasText("Small"))
+                choose("Library row size", "Large")
+                row("Show thumbnails").assertIsOn().performClick()
+                row("Show file details").assertIsOff().performClick()
+                back()
+                row("Background").performClick()
+                row("Background dimming")
+                choose("Background fit", "Fit")
+                choose("App background", "Liquid metal")
+                back()
+                row("Language & appearance").performClick()
+                choose("Theme", "System")
+                back()
+                compose.waitUntil(10_000) {
+                    val saved = runBlocking { preferences.current() }
+                    saved.replayGainEnabled && saved.miniWindowSize == LibraryRowSize.MEDIUM &&
+                        saved.libraryRowSize == LibraryRowSize.LARGE && !saved.showThumbnails &&
+                        saved.showFileDetails && saved.backgroundMode == AppBackgroundMode.DEFAULT &&
+                        saved.backgroundScaleMode == BackgroundScaleMode.FIT && saved.themeMode == ThemeMode.SYSTEM
+                }
+                verifyChoices()
+            }
+            // New Activity, same process: verify the rendered choices, not just DataStore.
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+                compose.onNodeWithContentDescription("Settings").performClick()
+                verifyChoices()
+            }
+        } finally {
+            preferences.setThemeMode(old.themeMode)
+            preferences.setMiniWindowSize(old.miniWindowSize)
+            preferences.setLibraryRowSize(old.libraryRowSize)
+            preferences.setReplayGainEnabled(old.replayGainEnabled)
+            preferences.setShowThumbnails(old.showThumbnails)
+            preferences.setShowFileDetails(old.showFileDetails)
+            preferences.setBackgroundMode(old.backgroundMode)
+            preferences.setBackgroundScaleMode(old.backgroundScaleMode)
+            preferences.setAppLanguage(old.appLanguage)
         }
     }
 

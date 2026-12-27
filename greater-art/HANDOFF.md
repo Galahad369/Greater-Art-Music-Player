@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.82 / code 500 — Android beta, SOURCE_ONLY.** The hosted API 36 run on 23941ec2 passed all 34 cases including both Library replacements. Require the real Settings screen to save independent row and Mini sizes, switches, wallpaper, fit and system theme. Compare visible choices with persisted values and open a fresh activity in the same process. Not a cold restart or playback quality check. Restore the initial choices. No changes to production player or settings logic.
+
 - **0.23.81 / code 499 — Android beta, SOURCE_ONLY.** Both replacement cases failed on hosted Android 36 at e3f17414: Continue retained an old position and Share retained confirmation after a file at the same path changed. Revalidate the selected revisions before rendering either dialog. Compare ID, source, size and timestamp. Preserve album order and CUE entries; deduplicate only for sharing originals. This check depends on a Library refresh and does not detect identical metadata or replace provider checks. Run the same 34 cases; a debug pass is not a personal APK.
 
 - **0.23.80 / code 498 — Android beta, SOURCE_ONLY.** Two additional UI checks: replace a synthetic file at the same path while its Share or Continue dialog is open. Neither uses a real file or sends a share. The runner now checks installed hashes even after failed test assertions. No change to player behavior. Baseline cf8a0c31 passed 32/32 on hosted API 36; the additional cases are unverified.

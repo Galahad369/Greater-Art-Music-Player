@@ -77,7 +77,7 @@ class Api36RunnerTest(unittest.TestCase):
                 self.assertEqual(cases[0]["problems"], ["Gradle exited with 1"])
                 self.assertIsNotNone(cases[0]["installed_sha256"])
                 self.assertTrue(all(not case["problems"] for case in cases[1:]))
-            for folder, count, passed in ((first, 34, True), (second, 33, False)):
+            for folder, count, passed in ((first, 35, True), (second, 34, False)):
                 summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["observed_tests"], count)
                 self.assertEqual(summary["passed"], passed)
