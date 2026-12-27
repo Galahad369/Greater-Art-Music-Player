@@ -34,6 +34,7 @@ class LibraryLocateSelectionTest {
     private fun openResults(indexed: Boolean = true, count: Int = 1, scoped: Boolean = false,
         hidden: Boolean = false, startStack: (List<MediaFile>) -> Boolean = { false },
         update: (LibraryUiState) -> LibraryUiState = { it },
+        bookmarks: Map<String, Long> = emptyMap(),
         play: (MediaFile, List<MediaFile>?, Long?) -> Unit = { _, _, _ ->
             error("Browsing or locating must not start playback")
         }) {
@@ -54,10 +55,12 @@ class LibraryLocateSelectionTest {
         val results = LibraryUiState(LibraryStatus.READY, if (hidden) emptyList() else matches,
             query = if (hidden) "no-such-song" else "oth", targetPath = "/")
         compose.setContent {
+            val shown = update(results)
             GreaterArtTheme(ThemeMode.DARK) {
                 LibraryScreen(
-                    appName = "Greater Art", state = update(results),
-                    preferences = UserPreferences(showThumbnails = false, scopedMediaTreeUri = if (scoped) tree else null,
+                    appName = "Greater Art", state = shown,
+                    preferences = UserPreferences(showThumbnails = false, recordingPositions = bookmarks,
+                        scopedMediaTreeUri = if (scoped) tree else null,
                         playlists = if (hidden) listOf(com.local.listentomusic.data.LocalPlaylist("p", "Practice",
                             listOf(match.path))) else emptyList(), activePlaylistId = if (hidden) "p" else null),
                     playHistory = emptyList(), currentPath = current.sourcePath, contentPadding = PaddingValues(0.dp),
@@ -74,7 +77,7 @@ class LibraryLocateSelectionTest {
                     showTopBar = scoped, onPlayChoice = play,
                     fullLibrary = if (hidden) listOf(current.copy(relativePath = "Covers/Studio/Current.mp3"),
                         match.copy(relativePath = "Covers/Studio/Other.mp3"), song("Outside"))
-                        else if (indexed) listOf(current) + matches else matches,
+                        else if (indexed) listOf(current) + shown.files else shown.files,
                 )
             }
         }
@@ -200,6 +203,42 @@ class LibraryLocateSelectionTest {
         compose.onNodeWithText("Studio").assertIsDisplayed()
         compose.onNodeWithText("Other").assertIsDisplayed()
         compose.onNodeWithText("Outside").assertDoesNotExist()
+    }
+
+    @Test fun aNewFileCannotInheritAnOpenResumeChoice() {
+        val video = MediaFile("/other.mp4", "Other.mp4", 660_000L, 2048, 10L, MediaKind.VIDEO)
+        val rows = androidx.compose.runtime.mutableStateOf(listOf(video))
+        openResults(
+            update = { it.copy(files = rows.value) },
+            bookmarks = mapOf(com.local.listentomusic.model.RecordingResume.key(video.path) to 60_000L),
+        )
+        compose.onNodeWithText("Other").performClick()
+        val resume = compose.onNodeWithText("Continue at 1:00")
+        resume.assertIsDisplayed()
+        compose.runOnIdle { rows.value = listOf(video.copy(artist = "Credits")) }
+        resume.assertIsDisplayed()
+        compose.runOnIdle { rows.value = listOf(video.copy(modifiedMs = 11L)) }
+        resume.assertDoesNotExist()
+        compose.runOnIdle { rows.value = listOf(video) }
+        resume.assertDoesNotExist()
+    }
+
+    @Test fun confirmationCannotShareAReplacementAtTheSamePath() {
+        val revision = androidx.compose.runtime.mutableLongStateOf(10L)
+        openResults(update = { result ->
+            result.copy(files = result.files.map { it.copy(modifiedMs = revision.longValue) })
+        })
+        compose.onNodeWithContentDescription("Actions").performClick()
+        compose.onNodeWithContentDescription("Add to list").performClick()
+        compose.onNodeWithText("Select multiple").performClick()
+        compose.onNodeWithText("Add to…").performClick()
+        compose.onNodeWithText("Share selected media files").performClick()
+        val confirm = compose.onNodeWithText("Share files")
+        confirm.assertIsDisplayed()
+        compose.runOnIdle { revision.longValue = 11L }
+        confirm.assertDoesNotExist()
+        compose.runOnIdle { revision.longValue = 10L }
+        confirm.assertDoesNotExist()
     }
 
     @Test fun staleMenuDoesNotFollowAReplacementOrReopenWhenOriginalReturns() {

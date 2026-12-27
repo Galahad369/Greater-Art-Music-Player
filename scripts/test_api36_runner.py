@@ -55,20 +55,29 @@ class Api36RunnerTest(unittest.TestCase):
                         ET.SubElement(suite, "testcase", classname=name, name=str(index))
                     results.mkdir(parents=True)
                     ET.ElementTree(suite).write(results / "test.xml")
-                return CompletedProcess(command, 0)
+                return CompletedProcess(command, int(short == failed))
 
             with patch.dict(runner.__globals__, disposable_api36=lambda: True,
                             installed_receipt=lambda project, token: dict(app="first", tests="second"),
                             allow_disposable_app_test=lambda project, dock: []), \
                     patch("subprocess.run", side_effect=gradle), redirect_stdout(StringIO()):
+                failed = None
                 missing = None
                 self.assertEqual(runner(project), 0)
                 first, = reports.iterdir()
                 self.assertTrue((first / "preexisting-results/old.xml").is_file())
                 missing = "LibraryDockMenuTest"
                 self.assertEqual(runner(project), 1)
-            second, = set(reports.iterdir()) - {first}
-            for folder, count, passed in ((first, 32, True), (second, 31, False)):
+                second, = set(reports.iterdir()) - {first}
+                missing = None
+                failed = "NowPlayingToolbarChromeTest"
+                self.assertEqual(runner(project), 1)
+                third, = set(reports.iterdir()) - {first, second}
+                cases = json.loads((third / "summary.json").read_text(encoding="utf-8"))["classes"]
+                self.assertEqual(cases[0]["problems"], ["Gradle exited with 1"])
+                self.assertIsNotNone(cases[0]["installed_sha256"])
+                self.assertTrue(all(not case["problems"] for case in cases[1:]))
+            for folder, count, passed in ((first, 34, True), (second, 33, False)):
                 summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["observed_tests"], count)
                 self.assertEqual(summary["passed"], passed)

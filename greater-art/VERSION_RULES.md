@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.79 (code 497)**
+Current source: **0.23.80 (code 498)**
 Allowed consumed transition: **0.23.66 (code 484) -> 0.23.78 (code 496)**
 Parallel commits already consumed the intervening beta identities. Reserve their numbers only.
 Allowed consumed transition: **0.23.64 (code 482) -> 0.23.66 (code 484)**
@@ -612,3 +612,4 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.77 (code 495): Reserved by a separate beta commit. Identity only.
 - 0.23.78 (code 496): Browse the authorized Library by folder, group and filter. Improve Settings, Queue, Stack controls and deletion checks. SOURCE_ONLY.
 - 0.23.79 (code 497): Run Settings and Library checks on hosted API 36. Require all five toolbar checks and installed package hashes. SOURCE_ONLY.
+- 0.23.80 (code 498): Check stale Library confirmations and separate test failures from package verification. SOURCE_ONLY.

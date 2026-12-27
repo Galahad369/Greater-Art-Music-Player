@@ -18,7 +18,7 @@ CLASSES = (
     ("FullscreenAmbientBoundsTest", 2),
     ("FullscreenToolbarTest", 4),
     ("SettingsClarityTest", 5),
-    ("LibraryLocateSelectionTest", 10),
+    ("LibraryLocateSelectionTest", 12),
     ("SettingsNavigationTest", 1),
     ("LibraryDockMenuTest", 1),
 )
@@ -158,6 +158,7 @@ def run(project):
     archive("preexisting-results")
     print(f"Component evidence directory: {evidence}", flush=True)
     reports = []
+    baseline = None
     for short_name, expected in CLASSES:
         class_name = PACKAGE + short_name
         print(f"Running {class_name}; expected {expected} tests", flush=True)
@@ -174,17 +175,20 @@ def run(project):
         if short_name == "LibraryDockMenuTest":
             command.append("-Pandroid.testInstrumentationRunnerArguments.gaDisposableDock=true")
         try:
-            exit_code = subprocess.run(command, cwd=project, check=False).returncode if not preflight else 1
+            exit_code = subprocess.run(command, cwd=project, check=False).returncode if not preflight else None
             launch_error = None
         except OSError as error:
-            exit_code, launch_error = 1, str(error)
+            exit_code, launch_error = None, str(error)
         report = inspect_results(archive(short_name), class_name, expected)
-        receipt = installed_receipt(project, token) if not exit_code else None
+        receipt = installed_receipt(project, token) if exit_code is not None else None
         report["installed_sha256"] = receipt
-        if not receipt:
-            report["problems"].append("Missing or mismatched installed app/test APK hashes")
-        elif reports and receipt != reports[0]["installed_sha256"]:
-            report["problems"].append("Installed APKs changed between groups")
+        if receipt:
+            if baseline is None:
+                baseline = receipt
+            elif receipt != baseline:
+                report["problems"].append("Installed APKs changed between groups")
+        elif exit_code is not None:
+            report["problems"].append("Could not verify installed app/test APK hashes")
         report["gradle_exit_code"] = exit_code
         report["problems"].extend(preflight)
         if exit_code:
