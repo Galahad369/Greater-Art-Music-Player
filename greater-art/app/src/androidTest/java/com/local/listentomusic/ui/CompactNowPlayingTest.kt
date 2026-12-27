@@ -124,7 +124,11 @@ class CompactNowPlayingTest {
                             controller = null, contentPadding = PaddingValues(0.dp),
                             isPictureInPicture = false, onVideoBoundsChanged = {},
                             onPictureInPicture = {}, onHome = {}, onClose = {},
-                            onTogglePlay = { playCalls++; playback.value = playback.value.copy(isPlaying = !playback.value.isPlaying) },
+                            onTogglePlay = {
+                                playCalls++
+                                val playing = !playback.value.isPlaying
+                                playback.value = playback.value.copy(isPlaying = playing, playRequested = playing)
+                            },
                             onPrevious = { previousCalls++ }, onNext = { nextCalls++ },
                             onSeek = { seeks += it },
                             onSpeed = { speeds += it; playback.value = playback.value.copy(speed = it) },
@@ -230,7 +234,18 @@ class CompactNowPlayingTest {
         compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
 
     private fun assertAreaIsTransparent(tag: String, density: Float) {
-        compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+        try {
+            compose.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+        } catch (error: AssertionError) {
+            // Only numeric geometry from this synthetic screen. No screenshots or media names.
+            val geometry = listOf(tag, "CURRENT_MEDIA_TITLE", "AUDIO_ARTWORK", "TRANSPORT_CONTROLS",
+                "NOW_PLAYING_QUEUE", "EXPANDED_TOOLBAR_HANDLE_GAP").joinToString { key ->
+                val nodes = compose.onAllNodesWithTag(key, useUnmergedTree = true).fetchSemanticsNodes()
+                "$key=" + nodes.map { it.boundsInRoot to it.size }
+            }
+            val viewport = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            throw AssertionError("$tag not displayed at $density in $viewport: $geometry", error)
+        }
         val header = bounds(tag)
         val root = compose.onRoot()
         val rootBounds = root.fetchSemanticsNode().boundsInRoot

@@ -13,8 +13,8 @@ android {
         applicationId = "com.local.listentomusic"
         minSdk = 26
         targetSdk = 37
-        versionCode = 501
-        versionName = "0.23.83"
+        versionCode = 502
+        versionName = "0.23.84"
         buildConfigField("boolean", "FOLDER_ONLY", "false")
         buildConfigField("boolean", "STACK_PCM_PROTOTYPE", (providers.gradleProperty("stackPcmPrototype").orNull == "true").toString())
         buildConfigField("boolean", "STACK_PCM_PARALLEL", (providers.gradleProperty("stackPcmParallel").orNull == "true").toString())

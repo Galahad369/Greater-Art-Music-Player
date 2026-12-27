@@ -275,6 +275,87 @@ class SettingsNavigationTest {
         }
     }
 
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 30)
+    @Test fun cancelRealFolderPickerKeepsSettingsAndNoGrants() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("gaDisposableFolders") == "true")
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val context = instrument.targetContext
+        val prefs = AppPreferences(context)
+        fun noFolderAccess() {
+            check(!android.os.Environment.isExternalStorageManager())
+            check(context.contentResolver.persistedUriPermissions.isEmpty())
+            check(runBlocking { prefs.current().scopedMediaTreeUri } == null)
+        }
+        fun foreground() = instrument.uiAutomation.rootInActiveWindow?.packageName?.toString()
+        val pickers = setOf("com.android.documentsui", "com.google.android.documentsui")
+        noFolderAccess()
+        ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use { scenario ->
+            compose.onNodeWithContentDescription("Settings").performClick()
+            compose.onNodeWithText("Media folders").performScrollTo().performClick()
+            compose.onNodeWithText("No folder selected").assertIsDisplayed()
+            val tree = instrument.addMonitor(android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT_TREE), null, false)
+            try {
+                compose.onNodeWithText("Choose folder").assertIsDisplayed().performClick()
+                compose.waitUntil(15_000) { foreground() in pickers }
+                assertEquals("Open the system tree picker once", 1, tree.hits)
+                check(foreground() in pickers)
+                check(instrument.uiAutomation.performGlobalAction(
+                    android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK,
+                )) { "Android Files did not accept Back" }
+            } finally {
+                instrument.removeMonitor(tree)
+            }
+            compose.waitUntil(15_000) {
+                scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED && foreground() == context.packageName
+            }
+            compose.onNodeWithText("Media folders").assertIsDisplayed()
+            compose.onNodeWithText("No folder selected").assertIsDisplayed()
+            compose.onNodeWithText("Choose folder").assertIsDisplayed()
+            compose.onNodeWithText("Preview").assertDoesNotExist()
+            compose.onNodeWithText("Revoke").assertDoesNotExist()
+            noFolderAccess()
+        }
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 30)
+    @Test fun exclusionsRejectTraversalSaveRelativeNamesAndUndoFromTheRow() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("gaDisposableFolders") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = AppPreferences(context)
+        fun exclusions() = runBlocking { prefs.current().excludedFolders }
+        check(exclusions().isEmpty())
+        check(!android.os.Environment.isExternalStorageManager())
+        check(context.contentResolver.persistedUriPermissions.isEmpty())
+        val canonical = "QA/Artist"
+        try {
+            ActivityScenario.launch<MainActivity>(Intent(context, MainActivity::class.java)).use {
+                compose.onNodeWithContentDescription("Settings").performClick()
+                compose.onNodeWithText("Media folders").performScrollTo().performClick()
+                val field = compose.onNode(hasSetTextAction())
+                val exclude = compose.onNodeWithText("Exclude folder")
+                field.performScrollTo().performTextReplacement("QA/../Artist")
+                compose.onNodeWithText("Use a relative folder path without . or .. or :")
+                    .performScrollTo().assertIsDisplayed()
+                exclude.performScrollTo().assertIsNotEnabled()
+                check(exclusions().isEmpty())
+                field.performScrollTo().performTextReplacement(" QA\\Artist/ ")
+                exclude.performScrollTo().assertIsEnabled().performClick()
+                compose.waitUntil(10_000) { exclusions() == listOf(canonical) }
+                compose.onNodeWithContentDescription("Back").performClick()
+                compose.onNodeWithText("Media folders").performScrollTo().performClick()
+                val row = compose.onNodeWithText(canonical)
+                row.performScrollTo().assertIsOn().performClick()
+                compose.waitUntil(10_000) { exclusions().isEmpty() }
+                compose.waitUntil(10_000) { compose.onAllNodesWithText(canonical).fetchSemanticsNodes().isEmpty() }
+                row.assertDoesNotExist()
+                check(!android.os.Environment.isExternalStorageManager())
+                check(context.contentResolver.persistedUriPermissions.isEmpty())
+            }
+        } finally {
+            if (canonical in exclusions()) runBlocking { prefs.setFolderExcluded(canonical, false) }
+        }
+    }
+
     private fun capture(name: String) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())

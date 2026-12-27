@@ -16,7 +16,7 @@ This file is the authoritative version policy for Greater Art. If any handoff no
 ## Machine-checkable state
 
 
-Current source: **0.23.83 (code 501)**
+Current source: **0.23.84 (code 502)**
 Allowed consumed transition: **0.23.66 (code 484) -> 0.23.78 (code 496)**
 Parallel commits already consumed the intervening beta identities. Reserve their numbers only.
 Allowed consumed transition: **0.23.64 (code 482) -> 0.23.66 (code 484)**
@@ -616,3 +616,4 @@ Previous baseline: 1.13.26 (code 115).
 - 0.23.81 (code 499): Dismiss pending Share and Continue choices when selected files change. SOURCE_ONLY.
 - 0.23.82 (code 500): Verify independent settings through the installed app and a fresh activity. SOURCE_ONLY.
 - 0.23.83 (code 501): Measure tab motion and exercise UI gestures and layout on hosted Android. SOURCE_ONLY.
+- 0.23.84 (code 502): Check folder picker cancellation and exclusions. Restore compact player measurement hooks and Play state in tests. SOURCE_ONLY.

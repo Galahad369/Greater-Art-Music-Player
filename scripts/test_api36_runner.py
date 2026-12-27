@@ -61,6 +61,10 @@ class Api36RunnerTest(unittest.TestCase):
                 self.assertFalse(results.exists())
                 name = command[3].split("=", 1)[1]
                 short = name.removeprefix(module["PACKAGE"])
+                self.assertEqual("-Pandroid.testInstrumentationRunnerArguments.gaDisposableFolders=true" in command,
+                                 short == "SettingsNavigationTest")
+                self.assertEqual("-Pandroid.testInstrumentationRunnerArguments.gaDisposableDock=true" in command,
+                                 short == "LibraryDockMenuTest")
                 if short != missing:
                     suite = ET.Element("testsuite")
                     for index in range(groups[short]):
@@ -90,7 +94,7 @@ class Api36RunnerTest(unittest.TestCase):
                 self.assertEqual(cases[0]["problems"], ["Gradle exited with 1"])
                 self.assertIsNotNone(cases[0]["installed_sha256"])
                 self.assertTrue(all(not case["problems"] for case in cases[1:]))
-            for folder, count, passed in ((first, 66, True), (second, 65, False)):
+            for folder, count, passed in ((first, 68, True), (second, 67, False)):
                 summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["observed_tests"], count)
                 self.assertEqual(summary["passed"], passed)

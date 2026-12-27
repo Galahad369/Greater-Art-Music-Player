@@ -1587,7 +1587,10 @@ private fun AudioPlayer(
             )
         }
         val transport: @Composable () -> Unit = {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("NOW_PLAYING_TRANSPORT_AREA"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Column(Modifier.fillMaxWidth().playerControlSemantics()) {
                     WaveformTimeline(playback, waveform, onSeek, language, waveformLoading, artwork, twoPanes)
                 }
@@ -1774,9 +1777,8 @@ private fun SecondaryControls(
         horizontalAlignment = Alignment.Start,
     ) {
         Box(
-            Modifier.fillMaxWidth()
-                .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics()
-                .padding(horizontal = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                .testTag("CURRENT_MEDIA_HEADER_CONTAINER").playerControlSemantics(),
         ) {
         CurrentMediaHeader(
             playback = playback,
@@ -1820,9 +1822,9 @@ private fun SecondaryControls(
             onLocateCurrent = onLocateCurrent,
         )
         Column(
-            Modifier.fillMaxWidth()
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 .testTag("NOW_PLAYING_TRANSPORT_AREA").playerControlSemantics()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(vertical = 4.dp),
         ) {
             Timeline(playback, onSeek)
             PlayerBottomControls(playback, onRepeat, onPrevious, onTogglePlay, onNext, onSpeed,

@@ -27,7 +27,7 @@ CLASSES = (
     ("TimelineReadoutsTest", 1),
     ("StackRowDragTest", 7),
     ("StackCardStripTest", 7),
-    ("SettingsNavigationTest", 3),
+    ("SettingsNavigationTest", 5),
     ("LibraryDockMenuTest", 1),
 )
 PACKAGE = "com.local.listentomusic.ui."
@@ -191,6 +191,8 @@ def run(project):
                    f"-Pandroid.testInstrumentationRunnerArguments.class={class_name}",
                    f"-Pandroid.testInstrumentationRunnerArguments.listener={PACKAGE}InstalledAppReceipt",
                    f"-Pandroid.testInstrumentationRunnerArguments.gaReceipt={token}"]
+        if short_name == "SettingsNavigationTest":
+            command.append("-Pandroid.testInstrumentationRunnerArguments.gaDisposableFolders=true")
         if short_name == "LibraryDockMenuTest":
             command.append("-Pandroid.testInstrumentationRunnerArguments.gaDisposableDock=true")
         try:
