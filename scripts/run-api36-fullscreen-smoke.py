@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Run and verify API36 UI component and isolated real-dock menu tests."""
 from datetime import datetime, timezone
+import hashlib
 import json
+import uuid
 import os
 from pathlib import Path
 import shutil
@@ -11,10 +13,13 @@ import xml.etree.ElementTree as ET
 
 
 CLASSES = (
-    ("NowPlayingToolbarChromeTest", 4),
+    ("NowPlayingToolbarChromeTest", 5),
     ("FullscreenTransportIconColorTest", 4),
     ("FullscreenAmbientBoundsTest", 2),
     ("FullscreenToolbarTest", 4),
+    ("SettingsClarityTest", 5),
+    ("LibraryLocateSelectionTest", 10),
+    ("SettingsNavigationTest", 1),
     ("LibraryDockMenuTest", 1),
 )
 PACKAGE = "com.local.listentomusic.ui."
@@ -84,7 +89,7 @@ def disposable_api36():
     return sdk.stdout.strip() == "36"
 
 
-def allow_disposable_dock_test(project):
+def allow_disposable_app_test(project, *, dock):
     """Install the owned debug fixture and grant declared appops on hosted API36 only."""
     if not disposable_api36():
         return ["Refusing to modify permissions outside a disposable Android emulator"]
@@ -99,11 +104,12 @@ def allow_disposable_dock_test(project):
                                  check=False, capture_output=True, text=True)
         if attempt.returncode:
             return [f"Could not install owned debug test APK: {attempt.stderr.strip()}"]
-    commands = (
-        ("adb", "shell", "appops", "set", package, "SYSTEM_ALERT_WINDOW", "allow"),
-        ("adb", "shell", "appops", "set", package, "MANAGE_EXTERNAL_STORAGE", "allow"),
-        ("adb", "shell", "pm", "grant", package, "android.permission.POST_NOTIFICATIONS"),
-    )
+    commands = [("adb", "shell", "pm", "grant", package, "android.permission.POST_NOTIFICATIONS")]
+    if dock:
+        commands.extend([
+            ("adb", "shell", "appops", "set", package, "SYSTEM_ALERT_WINDOW", "allow"),
+            ("adb", "shell", "appops", "set", package, "MANAGE_EXTERNAL_STORAGE", "allow"),
+        ])
     problems = []
     for command in commands:
         try:
@@ -115,6 +121,21 @@ def allow_disposable_dock_test(project):
             problems.append(f"App permission preflight exit {result.returncode}: "
                             f"{' '.join(command)}: {result.stderr.strip()}")
     return problems
+
+
+def installed_receipt(project, token):
+    apks = project / "app/build/outputs/apk"
+    player = apks / "debug/app-debug.apk"
+    tests = apks / "androidTest/debug/app-debug-androidTest.apk"
+    if not player.is_file() or not tests.is_file():
+        return None
+    hashes = [hashlib.sha256(file.read_bytes()).hexdigest() for file in (player, tests)]
+    log = subprocess.run(("adb", "logcat", "-d", "-v", "raw", "GreaterArtUiHash:I", "*:S"),
+                         capture_output=True, text=True, check=False)
+    matches = [line.split() for line in log.stdout.splitlines() if line.startswith(token + " ")]
+    if log.returncode or matches != [[token, *hashes]]:
+        return None
+    return dict(app=hashes[0], tests=hashes[1])
 
 
 def run(project):
@@ -140,11 +161,16 @@ def run(project):
     for short_name, expected in CLASSES:
         class_name = PACKAGE + short_name
         print(f"Running {class_name}; expected {expected} tests", flush=True)
-        preflight = allow_disposable_dock_test(project) if short_name == "LibraryDockMenuTest" else []
+        preflight = []
+        if short_name in ("SettingsNavigationTest", "LibraryDockMenuTest"):
+            preflight = allow_disposable_app_test(project, dock=short_name == "LibraryDockMenuTest")
         if preflight:
-            print(f"Dock permission setup failed: {preflight}", flush=True)
+            print(f"{short_name} permission setup failed: {preflight}", flush=True)
+        token = uuid.uuid4().hex
         command = [str(project / "gradlew"), ":app:connectedDebugAndroidTest", "--no-daemon",
-                   f"-Pandroid.testInstrumentationRunnerArguments.class={class_name}"]
+                   f"-Pandroid.testInstrumentationRunnerArguments.class={class_name}",
+                   f"-Pandroid.testInstrumentationRunnerArguments.listener={PACKAGE}InstalledAppReceipt",
+                   f"-Pandroid.testInstrumentationRunnerArguments.gaReceipt={token}"]
         if short_name == "LibraryDockMenuTest":
             command.append("-Pandroid.testInstrumentationRunnerArguments.gaDisposableDock=true")
         try:
@@ -153,6 +179,12 @@ def run(project):
         except OSError as error:
             exit_code, launch_error = 1, str(error)
         report = inspect_results(archive(short_name), class_name, expected)
+        receipt = installed_receipt(project, token) if not exit_code else None
+        report["installed_sha256"] = receipt
+        if not receipt:
+            report["problems"].append("Missing or mismatched installed app/test APK hashes")
+        elif reports and receipt != reports[0]["installed_sha256"]:
+            report["problems"].append("Installed APKs changed between groups")
         report["gradle_exit_code"] = exit_code
         report["problems"].extend(preflight)
         if exit_code:

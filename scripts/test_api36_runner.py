@@ -1,6 +1,7 @@
 """Exercise the API 36 runner's real evidence lifecycle without ADB or Gradle."""
 from contextlib import redirect_stdout
 from io import StringIO
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -12,6 +13,24 @@ from xml.etree import ElementTree as ET
 
 
 class Api36RunnerTest(unittest.TestCase):
+    def test_receipt_must_match_both_installed_packages_and_current_invocation(self):
+        verify = runpy.run_path(str(Path(__file__).with_name("run-api36-fullscreen-smoke.py")))["installed_receipt"]
+        with TemporaryDirectory() as temp:
+            project = Path(temp)
+            apks = project / "app/build/outputs/apk"
+            app, tests = apks / "debug/app-debug.apk", apks / "androidTest/debug/app-debug-androidTest.apk"
+            for path in (app, tests):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(path.name.encode())
+            a, b = [hashlib.sha256(path.read_bytes()).hexdigest() for path in (app, tests)]
+            with patch("subprocess.run") as adb:
+                adb.return_value = CompletedProcess([], 0, stdout=f"fresh {a} {b}\n")
+                self.assertEqual(verify(project, "fresh"), dict(app=a, tests=b))
+                for invalid in ("", f"old {a} {b}", f"fresh {b} {b}", f"fresh {a} {a}",
+                                f"fresh {a} {b}\nfresh {a} {b}"):
+                    adb.return_value = CompletedProcess([], 0, stdout=invalid)
+                    self.assertIsNone(verify(project, "fresh"))
+
     def test_each_run_uses_fresh_reports_and_preserves_prior_results(self):
         script = Path(__file__).with_name("run-api36-fullscreen-smoke.py")
         module = runpy.run_path(str(script))
@@ -39,7 +58,8 @@ class Api36RunnerTest(unittest.TestCase):
                 return CompletedProcess(command, 0)
 
             with patch.dict(runner.__globals__, disposable_api36=lambda: True,
-                            allow_disposable_dock_test=lambda project: []), \
+                            installed_receipt=lambda project, token: dict(app="first", tests="second"),
+                            allow_disposable_app_test=lambda project, dock: []), \
                     patch("subprocess.run", side_effect=gradle), redirect_stdout(StringIO()):
                 missing = None
                 self.assertEqual(runner(project), 0)
@@ -48,7 +68,7 @@ class Api36RunnerTest(unittest.TestCase):
                 missing = "LibraryDockMenuTest"
                 self.assertEqual(runner(project), 1)
             second, = set(reports.iterdir()) - {first}
-            for folder, count, passed in ((first, 15, True), (second, 14, False)):
+            for folder, count, passed in ((first, 32, True), (second, 31, False)):
                 summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["observed_tests"], count)
                 self.assertEqual(summary["passed"], passed)

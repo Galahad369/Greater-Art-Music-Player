@@ -10,6 +10,8 @@ Start here for current source, build status and the next checks. The [full earli
 
 ## Current Android builds
 
+- **0.23.79 / code 497 — Android beta, SOURCE_ONLY.** The hosted API 36 runner now requires 32 tests: toolbar, fullscreen, Settings controls and navigation, Library browsing and the real dock. Each group must report both installed package hashes. Navigation runs before the dock permissions. A passing debug run cannot qualify a signed release.
+
 - **0.23.78 / code 496 — Android beta, SOURCE_ONLY.** Browse the full authorized Library independently of the current playlist or filter. Keep the browser open during a same-source refresh, close actions for replaced files, and reject Download deletion on changed size or timestamp. This metadata check does not prove byte identity. Verify with synthetic originals only.
 - Test narrow and large-text Library, Settings, Now Playing readouts, Stack drag/undo and the short landscape card strip. Moving cards must not change the primary track or saved mix order. Compare ordinary repeat choices and active Stack loop separately. Verify exclusion of one folder leaves a similarly named sibling, including after restart and revocation. No player engine changes or verified APK in this entry.
 
