@@ -13,6 +13,18 @@ from xml.etree import ElementTree as ET
 
 
 class Api36RunnerTest(unittest.TestCase):
+    def test_motion_summary_only_accepts_one_fresh_numeric_trace(self):
+        script = Path(__file__).with_name("run-api36-fullscreen-smoke.py")
+        read = runpy.run_path(str(script))["motion_summary"]
+        values = "533 602 660 590 533 879 533 187 533 0 0 0"
+        with patch("subprocess.run") as adb:
+            adb.return_value = CompletedProcess([], 0, stdout=f"old {values}\nfresh {values}\n")
+            self.assertEqual(read("fresh"), list(map(int, values.split())))
+            for text in ("", f"old {values}", f"fresh {values} extra", "fresh 533",
+                         f"fresh {values}\nfresh {values}"):
+                adb.return_value = CompletedProcess([], 0, stdout=text)
+                self.assertIsNone(read("fresh"))
+
     def test_receipt_must_match_both_installed_packages_and_current_invocation(self):
         verify = runpy.run_path(str(Path(__file__).with_name("run-api36-fullscreen-smoke.py")))["installed_receipt"]
         with TemporaryDirectory() as temp:
@@ -59,6 +71,7 @@ class Api36RunnerTest(unittest.TestCase):
 
             with patch.dict(runner.__globals__, disposable_api36=lambda: True,
                             installed_receipt=lambda project, token: dict(app="first", tests="second"),
+                            motion_summary=lambda token: list(range(12)),
                             allow_disposable_app_test=lambda project, dock: []), \
                     patch("subprocess.run", side_effect=gradle), redirect_stdout(StringIO()):
                 failed = None
@@ -77,7 +90,7 @@ class Api36RunnerTest(unittest.TestCase):
                 self.assertEqual(cases[0]["problems"], ["Gradle exited with 1"])
                 self.assertIsNotNone(cases[0]["installed_sha256"])
                 self.assertTrue(all(not case["problems"] for case in cases[1:]))
-            for folder, count, passed in ((first, 35, True), (second, 34, False)):
+            for folder, count, passed in ((first, 66, True), (second, 65, False)):
                 summary = json.loads((folder / "summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["observed_tests"], count)
                 self.assertEqual(summary["passed"], passed)

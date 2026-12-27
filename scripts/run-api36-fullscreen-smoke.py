@@ -5,6 +5,7 @@ import hashlib
 import json
 import uuid
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,7 +20,14 @@ CLASSES = (
     ("FullscreenToolbarTest", 4),
     ("SettingsClarityTest", 5),
     ("LibraryLocateSelectionTest", 12),
-    ("SettingsNavigationTest", 2),
+    ("LibraryFamilyTabsTest", 1),
+    ("LibraryPlayingMarkerTest", 5),
+    ("HistoryDialogTest", 2),
+    ("CompactNowPlayingTest", 7),
+    ("TimelineReadoutsTest", 1),
+    ("StackRowDragTest", 7),
+    ("StackCardStripTest", 7),
+    ("SettingsNavigationTest", 3),
     ("LibraryDockMenuTest", 1),
 )
 PACKAGE = "com.local.listentomusic.ui."
@@ -138,6 +146,17 @@ def installed_receipt(project, token):
     return dict(app=hashes[0], tests=hashes[1])
 
 
+def motion_summary(token):
+    # These are nine pixel positions and three differences. Never export screenshots or logcat.
+    log = subprocess.run(("adb", "logcat", "-d", "-v", "raw", "GreaterArtMotion:I", "*:S"),
+                         capture_output=True, text=True, check=False)
+    rows = [line.removeprefix(token + " ") for line in log.stdout.splitlines()
+            if line.startswith(token + " ")]
+    if log.returncode or len(rows) != 1 or not re.fullmatch(r"[0-9]{1,7}(?: [0-9]{1,7}){11}", rows[0]):
+        return None
+    return list(map(int, rows[0].split()))
+
+
 def run(project):
     if not disposable_api36():
         print("Expected one disposable GitHub-hosted API 36 emulator")
@@ -182,6 +201,10 @@ def run(project):
         report = inspect_results(archive(short_name), class_name, expected)
         receipt = installed_receipt(project, token) if exit_code is not None else None
         report["installed_sha256"] = receipt
+        if short_name == "SettingsNavigationTest" and receipt:
+            report["rail_centers_and_deltas_px"] = motion_summary(token)
+            if report["rail_centers_and_deltas_px"] is None:
+                report["problems"].append("Missing or invalid motion trace")
         if receipt:
             if baseline is None:
                 baseline = receipt
