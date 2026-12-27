@@ -240,7 +240,7 @@ fun LibraryScreen(
     LaunchedEffect(state.status) {
         if (state.status != LibraryStatus.READY && state.status != LibraryStatus.SCANNING) browseOpen = false
     }
-    var resumeChoice by remember(state.query, preferences.activePlaylistId) {
+    var resumeChoice by remember(state.query, preferences.activePlaylistId, preferences.scopedMediaTreeUri) {
         mutableStateOf<Triple<MediaFile, List<MediaFile>?, Long>?>(null)
     }
     fun chooseTrack(file: MediaFile, group: List<MediaFile>? = null) {
@@ -280,7 +280,9 @@ fun LibraryScreen(
     var selectionMenu by remember(state.query, preferences.activePlaylistId, selectionResultKey) { mutableStateOf(false) }
     var selectionNameDialog by remember(state.query, preferences.activePlaylistId, selectionResultKey) { mutableStateOf(false) }
     var selectionName by remember { mutableStateOf("") }
-    var shareSelectedConfirm by remember(state.query, preferences.activePlaylistId, selectionResultKey) { mutableStateOf(false) }
+    var pendingShare by remember(tree, listId, state.query, selectionResultKey) {
+        mutableStateOf<List<MediaFile>?>(null)
+    }
     val canReorder = !preview && !favouritesActive && selected.isEmpty() && rows.size > 1 &&
         activePlaylist?.rule == null && activePlaylist?.stackKeyword.isNullOrBlank() &&
         state.query.isBlank() && (activePlaylist != null || state.sortMode == SortMode.CUSTOM)
@@ -318,7 +320,10 @@ fun LibraryScreen(
                         DropdownMenuItem(
                             text = { Text(uiText(language, "Share selected media files", "分享已選媒體檔案")) },
                             leadingIcon = { Icon(Icons.Rounded.Share, null) },
-                            onClick = { selectionMenu = false; shareSelectedConfirm = true },
+                            onClick = {
+                                selectionMenu = false
+                                pendingShare = state.files.filter { it.path in selectedPaths }
+                            },
                         )
                     }
                     }
@@ -676,7 +681,17 @@ fun LibraryScreen(
             onShare = onShareSelectedFiles,
             onDismiss = { browseOpen = false })
     }
-    resumeChoice?.let { (file, group, position) ->
+    resumeChoice?.let { (requested, requestedGroup, position) ->
+        // Browse can play a folder outside the current filter. Validate all of its entries.
+        val available = if (requestedGroup == null) state.files else fullLibrary
+        val file = remember(available, requested) { available.currentLibraryItem(requested) }
+        val group = remember(available, requestedGroup) {
+            requestedGroup?.let { available.currentLibraryGroup(it) }
+        }
+        if (file == null || (requestedGroup != null && group == null)) {
+            androidx.compose.runtime.SideEffect { resumeChoice = null }
+            return@let
+        }
         AlertDialog(onDismissRequest = { resumeChoice = null },
             title = { Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
             confirmButton = { TextButton(onClick = { resumeChoice = null; onPlayChoice(file, group, position) }) {
@@ -713,17 +728,23 @@ fun LibraryScreen(
         text = { OutlinedTextField(selectionName, { selectionName = it.take(60) }, singleLine = true) },
         confirmButton = { TextButton(enabled = selectionName.isNotBlank(), onClick = { onCreateSelected(selectionName, selected); selected = emptyList(); selectionName = ""; selectionNameDialog = false }) { Text(uiText(language, "Create", "建立")) } },
         dismissButton = { TextButton(onClick = { selectionNameDialog = false }) { Text(uiText(language, "Cancel", "取消")) } })
-    if (shareSelectedConfirm) {
-        val files = state.files.filter { it.path in selectedPaths }.distinctBy { it.sourcePath }
+    pendingShare?.let { requested ->
+        val files = remember(state.files, requested) {
+            state.files.currentLibraryGroup(requested)?.distinctBy { it.sourcePath }
+        }
+        if (files.isNullOrEmpty()) {
+            androidx.compose.runtime.SideEffect { pendingShare = null }
+            return@let
+        }
         val total = files.sumOf { it.sizeBytes.coerceAtLeast(0L) }
         AlertDialog(
-            onDismissRequest = { shareSelectedConfirm = false },
+            onDismissRequest = { pendingShare = null },
             title = { Text(uiText(language, "Share original media files?", "分享原始媒體檔案？")) },
             text = { Text(shareBatchMessage(language, files.size, formatBytes(total))) },
             confirmButton = { TextButton(enabled = files.isNotEmpty(), onClick = {
-                shareSelectedConfirm = false; onShareSelectedFiles(files)
+                pendingShare = null; onShareSelectedFiles(files)
             }) { Text(uiText(language, "Share files", "分享檔案")) } },
-            dismissButton = { TextButton(onClick = { shareSelectedConfirm = false }) { Text(uiText(language, "Cancel", "取消")) } },
+            dismissButton = { TextButton(onClick = { pendingShare = null }) { Text(uiText(language, "Cancel", "取消")) } },
         )
     }
     val currentSeed = remember(rows, seedFile) { rows.currentLibraryItem(seedFile) }

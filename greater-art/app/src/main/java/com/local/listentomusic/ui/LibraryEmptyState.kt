@@ -6,9 +6,20 @@ import com.local.listentomusic.model.MediaFile
 
 internal fun List<MediaFile>.currentLibraryItem(previous: MediaFile?): MediaFile? {
     if (previous == null) return null
-    return firstOrNull {
-        it.path == previous.path && it.sourcePath == previous.sourcePath &&
-            it.sizeBytes == previous.sizeBytes && it.modifiedMs == previous.modifiedMs
+    return firstOrNull { it.sameLibraryRevision(previous) }
+}
+
+private fun MediaFile.sameLibraryRevision(previous: MediaFile) =
+    path == previous.path && sourcePath == previous.sourcePath &&
+        sizeBytes == previous.sizeBytes && modifiedMs == previous.modifiedMs
+
+// Preserve the chosen order, including CUE tracks and repeated entries. Tags can refresh.
+internal fun List<MediaFile>.currentLibraryGroup(previous: List<MediaFile>): List<MediaFile>? {
+    if (this === previous) return previous
+    if (previous.size == 1) return currentLibraryItem(previous.first())?.let { listOf(it) }
+    val byPath = associateBy { it.path }
+    return previous.map { before ->
+        byPath[before.path]?.takeIf { it.sameLibraryRevision(before) } ?: return null
     }
 }
 
